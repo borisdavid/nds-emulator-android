@@ -41,7 +41,7 @@
 
     <!-- Online play -->
     <string name="online_title">Jeu en ligne</string>
-    <string name="online_intro">Jouez à plusieurs par internet comme si vos consoles étaient côte à côte (échanges, combats, courses…). Chacun lance le même jeu, l'un crée un salon et donne le code aux autres.</string>
+    <string name="online_intro">Jouez à plusieurs par internet comme si vos consoles étaient côte à côte (échanges, combats, courses…). Chacun lance le même jeu, l\'un crée un salon et donne le code aux autres.</string>
     <string name="online_create">Créer un salon</string>
     <string name="online_join">Rejoindre avec un code</string>
     <string name="online_join_title">Code du salon</string>
@@ -62,7 +62,7 @@
     <string name="online_left">Tu as quitté le salon.</string>
     <string name="online_joined">%1$s a rejoint le salon</string>
     <string name="online_player_left">%1$s a quitté le salon</string>
-    <string name="online_no_server">Il faut d'abord indiquer l'adresse du serveur de jeu en ligne dans les réglages (la même pour tous les joueurs).</string>
+    <string name="online_no_server">Il faut d\'abord indiquer l\'adresse du serveur de jeu en ligne dans les réglages (la même pour tous les joueurs).</string>
     <string name="online_open_settings">Ouvrir les réglages</string>
     <string name="online_lost">Jeu en ligne arrêté</string>
 
