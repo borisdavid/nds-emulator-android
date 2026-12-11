@@ -53,6 +53,8 @@ struct CoreConfig
     std::array<u8, 3> MacSuffix {0x11, 0x22, 0x33};
     std::string Nickname = "Joueur";
     int Language = 2; // melonDS Firmware::Language, 2 = French
+    // Render 3D graphics on a separate thread (faster on multi-core phones).
+    bool Threaded3D = true;
 };
 
 // Owns one emulated Nintendo DS. Independent from Android so it can be
@@ -93,6 +95,14 @@ public:
 
     // Writes the save file now if the game changed it.
     void FlushSave(bool force = false);
+
+    // Save states: a snapshot of the whole console, in melonDS's format (so
+    // the files also work in melonDS on a computer). Loading a state also
+    // restores the game's own save memory from the snapshot; the previous
+    // save file is kept as <save>.bak. On failure, error is filled and the
+    // console is left as it was.
+    bool SaveState(const std::string& path, std::string& error);
+    bool LoadState(const std::string& path, std::string& error);
 
     void SetMultiplayerBackend(std::shared_ptr<MultiplayerBackend> backend);
     MultiplayerBackend* GetMultiplayerBackend() const { return Multiplayer.get(); }

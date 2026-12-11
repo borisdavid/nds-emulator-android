@@ -11,6 +11,7 @@
         android:label="@string/app_name"
         android:isGame="true"
         android:appCategory="game"
+        android:hasFragileUserData="true"
         android:theme="@style/AppTheme">
 
         <activity
@@ -27,5 +28,13 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:theme="@style/AppTheme.Fullscreen" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.GamepadActivity"
+            android:exported="false" />
     </application>
 </manifest>

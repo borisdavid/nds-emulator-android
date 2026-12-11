@@ -76,7 +76,7 @@ extern "C" {
 JNIEXPORT jlong JNICALL JNI_FN(nativeCreate)(JNIEnv* env, jobject, jstring dataDir,
                                               jboolean useJit, jint sampleRate,
                                               jbyteArray macSuffix, jstring nickname,
-                                              jint language)
+                                              jint language, jboolean threaded3D)
 {
     SetDataDirectory(ToString(env, dataDir));
 
@@ -85,6 +85,7 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeCreate)(JNIEnv* env, jobject, jstring dataD
     config.AudioSampleRate = sampleRate;
     config.Nickname = ToString(env, nickname);
     config.Language = language;
+    config.Threaded3D = threaded3D;
     if (macSuffix && env->GetArrayLength(macSuffix) >= 3)
     {
         jbyte bytes[3];
@@ -168,6 +169,21 @@ JNIEXPORT jint JNICALL JNI_FN(nativeReadAudio)(JNIEnv* env, jobject, jlong handl
 JNIEXPORT void JNICALL JNI_FN(nativeFlushSave)(JNIEnv*, jobject, jlong handle)
 {
     FromHandle(handle)->FlushSave(true);
+}
+
+// Both return null on success, or a user-facing error message.
+JNIEXPORT jstring JNICALL JNI_FN(nativeSaveState)(JNIEnv* env, jobject, jlong handle, jstring path)
+{
+    std::string error;
+    if (FromHandle(handle)->SaveState(ToString(env, path), error)) return nullptr;
+    return env->NewStringUTF(error.c_str());
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(nativeLoadState)(JNIEnv* env, jobject, jlong handle, jstring path)
+{
+    std::string error;
+    if (FromHandle(handle)->LoadState(ToString(env, path), error)) return nullptr;
+    return env->NewStringUTF(error.c_str());
 }
 
 }

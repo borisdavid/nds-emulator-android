@@ -23,6 +23,8 @@ class EmulationThread(
     private val createCore: () -> NativeCore,
     private val onFrame: (IntArray) -> Unit,
     private val onError: (String) -> Unit,
+    /** Emulated frames per second, about once a second (emulation thread). */
+    private val onFps: (Int) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "EmulationThread"
@@ -40,6 +42,7 @@ class EmulationThread(
 
     private val virtualKeys = AtomicInteger(0)
     private val hardwareKeys = AtomicInteger(0)
+    private val axisKeys = AtomicInteger(0)
     // Packed touch state: -1 = released, otherwise (x shl 16) or y in DS pixels.
     private val touch = AtomicInteger(-1)
 
@@ -47,8 +50,13 @@ class EmulationThread(
     fun setHardwareKey(bit: Int, down: Boolean) {
         hardwareKeys.updateAndGet { if (down) it or (1 shl bit) else it and (1 shl bit).inv() }
     }
+    /** D-pad directions from analog sticks / hats. */
+    fun setAxisKeys(mask: Int) = axisKeys.set(mask)
     fun setTouch(x: Int, y: Int) = touch.set((x shl 16) or (y and 0xFFFF))
     fun releaseTouch() = touch.set(-1)
+
+    /** 1 = normal speed, N = N times faster, 0 = as fast as the phone can. */
+    @Volatile var speed = 1
 
     /** Runs [task] on the emulation thread before the next frame. */
     fun post(task: (NativeCore) -> Unit) {
@@ -100,6 +108,9 @@ class EmulationThread(
         var lastTouch = -1
         var wasPaused = false
         var nextFrame = System.nanoTime()
+        var lastPresent = 0L
+        var fpsFrames = 0
+        var fpsStart = System.nanoTime()
 
         try {
             audio?.play()
@@ -114,8 +125,10 @@ class EmulationThread(
                     pendingTasks.clear()
                     t
                 }
-                if (quit) break
+                // Tasks posted just before stopping (e.g. the automatic save
+                // state when leaving the game) still run.
                 tasks.forEach { it(core) }
+                if (quit) break
 
                 if (paused) {
                     if (!wasPaused) {
@@ -137,29 +150,51 @@ class EmulationThread(
                     continue
                 }
 
-                core.setKeys(virtualKeys.get() or hardwareKeys.get())
+                core.setKeys(virtualKeys.get() or hardwareKeys.get() or axisKeys.get())
                 val t = touch.get()
                 if (t != lastTouch) {
                     if (t < 0) core.releaseTouch() else core.touch(t ushr 16, t and 0xFFFF)
                     lastTouch = t
                 }
 
+                val currentSpeed = speed
                 core.runFrame()
-                if (core.copyFramebuffer(pixels)) onFrame(pixels)
+                // Drawing waits for the display, so when running faster than
+                // the display only show about one frame per refresh.
+                val beforePresent = System.nanoTime()
+                if (currentSpeed == 1 || beforePresent - lastPresent >= FRAME_NANOS) {
+                    if (core.copyFramebuffer(pixels)) onFrame(pixels)
+                    lastPresent = beforePresent
+                }
 
+                // While fast-forwarding, the extra sound simply doesn't fit in
+                // the buffer and is dropped (non-blocking write).
                 val n = core.readAudio(samples)
                 if (n > 0 && audio != null) {
                     audio.write(samples, 0, n * 2, AudioTrack.WRITE_NON_BLOCKING)
                 }
 
+                fpsFrames++
+                val sinceFps = System.nanoTime() - fpsStart
+                if (sinceFps >= 1_000_000_000L) {
+                    onFps((fpsFrames * 1_000_000_000L / sinceFps).toInt())
+                    fpsFrames = 0
+                    fpsStart = System.nanoTime()
+                }
+
                 // Frame pacing: sleep until the next DS frame is due. If we are
                 // more than a few frames late (slow phone), don't try to catch up.
-                nextFrame += FRAME_NANOS
+                if (currentSpeed == 0) {
+                    nextFrame = System.nanoTime()
+                    continue
+                }
+                val frameNanos = FRAME_NANOS / currentSpeed
+                nextFrame += frameNanos
                 val now = System.nanoTime()
                 val wait = nextFrame - now
                 if (wait > 0) {
                     Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
-                } else if (wait < -4 * FRAME_NANOS) {
+                } else if (wait < -4 * frameNanos) {
                     nextFrame = now
                 }
             }

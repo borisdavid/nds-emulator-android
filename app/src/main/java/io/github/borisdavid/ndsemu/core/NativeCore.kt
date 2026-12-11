@@ -28,8 +28,9 @@ class NativeCore private constructor() {
             macSuffix: ByteArray,
             nickname: String,
             language: Int,
+            threaded3D: Boolean,
         ): NativeCore = NativeCore().apply {
-            handle = nativeCreate(dataDir, useJit, sampleRate, macSuffix, nickname, language)
+            handle = nativeCreate(dataDir, useJit, sampleRate, macSuffix, nickname, language, threaded3D)
         }
     }
 
@@ -47,6 +48,10 @@ class NativeCore private constructor() {
     fun readAudio(dst: ShortArray): Int = nativeReadAudio(handle, dst)
     fun flushSave() = nativeFlushSave(handle)
 
+    /** Both return null on success, or a message for the user. */
+    fun saveState(path: String): String? = nativeSaveState(handle, path)
+    fun loadState(path: String): String? = nativeLoadState(handle, path)
+
     fun destroy() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -56,7 +61,7 @@ class NativeCore private constructor() {
 
     private external fun nativeCreate(
         dataDir: String, useJit: Boolean, sampleRate: Int,
-        macSuffix: ByteArray, nickname: String, language: Int,
+        macSuffix: ByteArray, nickname: String, language: Int, threaded3D: Boolean,
     ): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeLoadRomFd(handle: Long, fd: Int, romName: String, savePath: String): String?
@@ -69,4 +74,6 @@ class NativeCore private constructor() {
     private external fun nativeCopyFramebuffer(handle: Long, dst: IntArray): Boolean
     private external fun nativeReadAudio(handle: Long, dst: ShortArray): Int
     private external fun nativeFlushSave(handle: Long)
+    private external fun nativeSaveState(handle: Long, path: String): String?
+    private external fun nativeLoadState(handle: Long, path: String): String?
 }

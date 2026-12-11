@@ -21,8 +21,13 @@ class ScreenView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
     private val bitmap = Bitmap.createBitmap(256, 384, Bitmap.Config.ARGB_8888)
     private val srcTop = Rect(0, 0, 256, 192)
     private val srcBottom = Rect(0, 192, 256, 384)
-    // Sharp pixels: no bilinear filtering when scaling up.
+    // Sharp pixels by default: no bilinear filtering when scaling up.
     private val paint = Paint().apply { isFilterBitmap = false }
+
+    /** Smooth (bilinear) scaling instead of sharp pixels. */
+    var smooth: Boolean
+        get() = paint.isFilterBitmap
+        set(value) { paint.isFilterBitmap = value }
 
     init {
         holder.addCallback(this)
@@ -43,8 +48,8 @@ class ScreenView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
         } ?: return
         try {
             canvas.drawColor(Color.BLACK)
-            canvas.drawBitmap(bitmap, srcTop, l.top, paint)
-            canvas.drawBitmap(bitmap, srcBottom, l.bottom, paint)
+            if (!l.top.isEmpty) canvas.drawBitmap(bitmap, srcTop, l.top, paint)
+            if (!l.bottom.isEmpty) canvas.drawBitmap(bitmap, srcBottom, l.bottom, paint)
         } finally {
             holder.unlockCanvasAndPost(canvas)
         }

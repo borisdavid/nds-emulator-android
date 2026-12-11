@@ -7,88 +7,200 @@ package io.github.borisdavid.ndsemu.ui
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
+import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.Settings
+import io.github.borisdavid.ndsemu.library.Game
+import io.github.borisdavid.ndsemu.library.RomLibrary
+import java.util.concurrent.Executors
 
-/** Home screen: pick a ROM (the user's own file), or resume the last one. */
+/**
+ * Home screen: the game library (the user's ROM folder, plus recently played
+ * games), with the game icons and titles.
+ */
 class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_OPEN_ROM = 1
+        private const val REQUEST_OPEN_FOLDER = 2
     }
 
     private lateinit var settings: Settings
-    private lateinit var resumeButton: Button
+    private lateinit var library: RomLibrary
+    private lateinit var folderButton: Button
+    private lateinit var message: TextView
+    private val adapter = GameAdapter()
+    private val worker = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+    private var scanGeneration = 0
+
+    private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
+        library = RomLibrary(this)
 
-        val pad = (24 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(pad, pad * 2, pad, pad)
+            setPadding(pad, pad * 2, pad, 0)
         }
-
         root.addView(TextView(this).apply {
             text = getString(R.string.app_name)
-            textSize = 28f
+            textSize = 26f
             setTextColor(Color.WHITE)
         })
-        root.addView(TextView(this).apply {
-            text = getString(R.string.intro)
-            textSize = 15f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, pad, 0, pad)
-        })
 
-        root.addView(Button(this).apply {
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, pad / 2, 0, pad / 2)
+        }
+        folderButton = Button(this).apply {
+            isAllCaps = false
+            setOnClickListener { openFolderPicker() }
+        }
+        buttons.addView(folderButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+        buttons.addView(Button(this).apply {
+            isAllCaps = false
             text = getString(R.string.open_rom)
             setOnClickListener { openRomPicker() }
-        })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        buttons.addView(Button(this).apply {
+            text = "⚙"
+            contentDescription = getString(R.string.settings)
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(buttons)
 
-        resumeButton = Button(this).apply {
-            setOnClickListener {
-                val uri = settings.lastRomUri ?: return@setOnClickListener
-                launch(uri, settings.lastRomName ?: "game.nds")
-            }
-        }
-        root.addView(resumeButton)
-
-        root.addView(CheckBox(this).apply {
-            text = getString(R.string.use_jit)
+        message = TextView(this).apply {
+            textSize = 15f
             setTextColor(Color.LTGRAY)
-            isChecked = settings.useJit
-            setOnCheckedChangeListener { _, checked -> settings.useJit = checked }
             setPadding(0, pad / 2, 0, pad / 2)
-        })
+        }
+        root.addView(message)
+
+        val list = ListView(this).apply {
+            adapter = this@MainActivity.adapter
+            divider = null
+            setOnItemClickListener { _, _, position, _ -> this@MainActivity.adapter.rows[position].game?.let(::launch) }
+        }
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         root.addView(TextView(this).apply {
             text = getString(R.string.about)
-            textSize = 12f
+            textSize = 11f
             setTextColor(Color.GRAY)
-            setPadding(0, pad, 0, 0)
+            setPadding(0, pad / 2, 0, pad / 2)
         })
-
         setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
-        val name = settings.lastRomName
-        val hasLast = settings.lastRomUri != null && name != null &&
-            contentResolver.persistedUriPermissions.any { it.uri == settings.lastRomUri }
-        resumeButton.visibility = if (hasLast) Button.VISIBLE else Button.GONE
-        if (hasLast) resumeButton.text = getString(R.string.resume_last, name)
+        refresh()
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    // ---- Library ----
+
+    private fun hasAccess(uri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any { it.isReadPermission && (it.uri == uri || isInside(uri, it.uri)) }
+
+    // A file found in the chosen folder is covered by the folder's permission.
+    private fun isInside(uri: Uri, tree: Uri) =
+        uri.authority == tree.authority && uri.toString().startsWith(tree.toString() + "/document/")
+
+    private fun refresh() {
+        val folder = settings.romFolder?.takeIf(::hasAccess)
+        folderButton.text = getString(if (folder == null) R.string.choose_folder else R.string.change_folder)
+        val recents = settings.recentGames.filter { hasAccess(it.uri) }
+
+        if (folder == null && recents.isEmpty()) {
+            message.text = getString(R.string.intro)
+            message.visibility = View.VISIBLE
+            adapter.setGames(emptyList(), emptyList())
+            return
+        }
+        message.visibility = if (folder != null) View.VISIBLE else View.GONE
+        message.text = getString(R.string.library_loading)
+
+        val generation = ++scanGeneration
+        worker.execute {
+            val folderGames = folder?.let(library::scan).orEmpty()
+            val byUri = folderGames.associateBy { it.uri }
+            val recentGames = recents.map { r ->
+                (byUri[r.uri] ?: Game(r.uri, r.name, 0, 0)).also { playedAt[r.uri] = r.playedAt }
+            }
+            ui.post {
+                if (generation != scanGeneration) return@post
+                adapter.setGames(recentGames, folderGames)
+                if (folder != null && folderGames.isEmpty()) {
+                    message.text = getString(R.string.library_empty)
+                } else {
+                    message.visibility = View.GONE
+                }
+            }
+            // Titles and icons, a few at a time.
+            var pending = 0
+            for (game in (recentGames + folderGames).distinctBy { it.uri }) {
+                if (generation != scanGeneration) return@execute
+                library.loadInfo(game)
+                if (++pending >= 4) {
+                    pending = 0
+                    ui.post { adapter.notifyDataSetChanged() }
+                }
+            }
+            ui.post { adapter.notifyDataSetChanged() }
+        }
+    }
+
+    private val playedAt = java.util.concurrent.ConcurrentHashMap<Uri, Long>()
+
+    private fun launch(game: Game) {
+        val ok = try {
+            contentResolver.openFileDescriptor(game.uri, "r")?.use { true } ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (!ok) {
+            Toast.makeText(this, R.string.cannot_open, Toast.LENGTH_LONG).show()
+            settings.removeRecentGame(game.uri)
+            refresh()
+            return
+        }
+        settings.addRecentGame(game.uri, game.fileName)
+        startActivity(Intent(this, EmulatorActivity::class.java).apply {
+            putExtra(EmulatorActivity.EXTRA_ROM_URI, game.uri)
+            putExtra(EmulatorActivity.EXTRA_ROM_NAME, game.fileName)
+        })
+    }
+
+    // ---- Pickers ----
+
+    private fun openFolderPicker() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_OPEN_FOLDER)
     }
 
     private fun openRomPicker() {
@@ -105,19 +217,32 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_OPEN_ROM || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
 
-        // Keep access to the file after a reboot, for "Reprendre".
+        // Keep access after a reboot.
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
         }
 
-        val name = displayName(uri) ?: "game.nds"
-        settings.lastRomUri = uri
-        settings.lastRomName = name
-        launch(uri, name)
+        when (requestCode) {
+            REQUEST_OPEN_FOLDER -> {
+                // Give back the previous folder's permission (Android limits how many we keep).
+                settings.romFolder?.takeIf { it != uri }?.let { old ->
+                    try {
+                        contentResolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) {
+                    }
+                }
+                settings.romFolder = uri
+                refresh()
+            }
+            REQUEST_OPEN_ROM -> {
+                val name = displayName(uri) ?: "game.nds"
+                launch(Game(uri, name, 0, 0))
+            }
+        }
     }
 
     private fun displayName(uri: Uri): String? =
@@ -125,10 +250,95 @@ class MainActivity : Activity() {
             if (c.moveToFirst()) c.getString(0) else null
         }
 
-    private fun launch(uri: Uri, name: String) {
-        startActivity(Intent(this, EmulatorActivity::class.java).apply {
-            putExtra(EmulatorActivity.EXTRA_ROM_URI, uri)
-            putExtra(EmulatorActivity.EXTRA_ROM_NAME, name)
-        })
+    // ---- List ----
+
+    private class Row(val header: String?, val game: Game?)
+
+    private inner class GameAdapter : BaseAdapter() {
+        var rows: List<Row> = emptyList()
+
+        fun setGames(recent: List<Game>, all: List<Game>) {
+            val r = mutableListOf<Row>()
+            if (recent.isNotEmpty()) {
+                r += Row(getString(R.string.library_recent), null)
+                recent.take(5).forEach { r += Row(null, it) }
+            }
+            if (all.isNotEmpty()) {
+                if (recent.isNotEmpty()) r += Row(getString(R.string.library_all), null)
+                all.forEach { r += Row(null, it) }
+            }
+            rows = r
+            notifyDataSetChanged()
+        }
+
+        override fun getCount() = rows.size
+        override fun getItem(position: Int) = rows[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (rows[position].game == null) 0 else 1
+        override fun isEnabled(position: Int) = rows[position].game != null
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = rows[position]
+            if (row.game == null) {
+                val tv = convertView as? TextView ?: TextView(this@MainActivity).apply {
+                    textSize = 13f
+                    isAllCaps = true
+                    setTextColor(Color.rgb(0xFF, 0x60, 0x70))
+                    setPadding(0, pad, 0, pad / 3)
+                }
+                tv.text = row.header
+                return tv
+            }
+            val holder = (convertView?.tag as? GameRowViews) ?: GameRowViews()
+            holder.bind(row.game)
+            return holder.view
+        }
+    }
+
+    private inner class GameRowViews {
+        val icon = ImageView(this@MainActivity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(0x2A, 0x2A, 0x2E))
+                cornerRadius = pad / 3f
+            }
+        }
+        val title = TextView(this@MainActivity).apply {
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            maxLines = 2
+        }
+        val subtitle = TextView(this@MainActivity).apply {
+            textSize = 12f
+            setTextColor(Color.GRAY)
+            maxLines = 1
+        }
+        val view = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, pad / 2, 0, pad / 2)
+            val size = pad * 4
+            addView(icon, LinearLayout.LayoutParams(size, size))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, 0, 0, 0)
+                addView(title)
+                addView(subtitle)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            tag = this@GameRowViews
+        }
+
+        fun bind(game: Game) {
+            title.text = game.displayTitle
+            // Keep the icon's pixels sharp when scaled up.
+            icon.setImageDrawable(game.icon?.let { BitmapDrawable(resources, it).apply { isFilterBitmap = false } })
+            val played = playedAt[game.uri]?.takeIf { it > 0 }
+            subtitle.text = listOfNotNull(
+                game.publisher,
+                played?.let { DateUtils.getRelativeTimeSpanString(it).toString() },
+                game.fileName,
+            ).joinToString(" · ")
+        }
     }
 }
