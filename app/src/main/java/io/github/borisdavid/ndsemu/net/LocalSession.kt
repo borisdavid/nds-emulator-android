@@ -1,0 +1,299 @@
+/*
+ * Copyright 2026 nds-emulator-android contributors
+ * Licensed under the GNU General Public License v3 or later; see LICENSE.
+ */
+package io.github.borisdavid.ndsemu.net
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import java.net.InetAddress
+
+/**
+ * Local play on the same Wi-Fi (or on one phone's hotspot), see [LanHost].
+ * Also keeps the Wi-Fi in its low-latency mode while playing: phones
+ * otherwise doze between packets, which adds tens of milliseconds.
+ */
+class LocalSession private constructor(
+    context: Context,
+    private val listener: NetSession.Listener,
+    timeoutMs: Int,
+) : NetSession {
+
+    companion object {
+        /** Hosts a party; others find it with [LocalBrowser]. */
+        fun host(context: Context, name: String, game: String, timeoutMs: Int, listener: NetSession.Listener) =
+            LocalSession(context, listener, timeoutMs).apply { startHost(name, game) }
+
+        /** Joins the party of the phone at [address]:[port]. */
+        fun join(
+            context: Context,
+            address: InetAddress,
+            port: Int,
+            name: String,
+            game: String,
+            timeoutMs: Int,
+            listener: NetSession.Listener,
+        ) = LocalSession(context, listener, timeoutMs).apply { startJoin(address, port, name, game) }
+    }
+
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var closed = false
+
+    @Volatile private var host: LanHost? = null
+    @Volatile private var client: LanClient? = null
+    private var nsd: NsdManager? = null
+    private var nsdRegistration: NsdManager.RegistrationListener? = null
+    private val locks = NetLocks(app)
+
+    override val relay = NativeRelay { data ->
+        host?.sendLocal(data) ?: client?.sendLocal(data)
+    }
+
+    val isHost get() = host != null
+    /** Where the others can reach the host (shown in case they don't find it by themselves). */
+    val hostPort get() = host?.port ?: 0
+
+    override val label get() = if (isHost) "Local (hôte)" else "Local"
+    override var players: List<NetPlayer> = emptyList()
+        private set
+    override var myId = -1
+        private set
+
+    init {
+        relay.setTimeoutMs(timeoutMs)
+    }
+
+    private val lanListener = object : LanListener {
+        override fun onPlayers(players: List<NetPlayer>) {
+            main.post {
+                if (!closed) {
+                    this@LocalSession.players = players
+                    listener.onPlayers(this@LocalSession, players)
+                }
+            }
+        }
+
+        override fun onClosed(reason: String) = fail(reason)
+    }
+
+    private fun startHost(name: String, game: String) {
+        locks.acquire()
+        val h = try {
+            LanHost(name, game, deliver = { relay.receive(it) }, listener = lanListener)
+        } catch (e: Exception) {
+            fail("Impossible d'ouvrir la partie locale : ${e.message}")
+            return
+        }
+        host = h
+        myId = 0
+        relay.setLocalId(0)
+        register(name, game, h.port)
+    }
+
+    private fun startJoin(address: InetAddress, port: Int, name: String, game: String) {
+        locks.acquire()
+        val c = try {
+            LanClient(
+                address, port, name, game,
+                deliver = { relay.receive(it) },
+                connectedMask = { relay.connectedMask },
+                onJoined = { id ->
+                    myId = id
+                    relay.setLocalId(id)
+                },
+                listener = lanListener,
+            )
+        } catch (e: Exception) {
+            fail("Impossible de rejoindre la partie : ${e.message}")
+            return
+        }
+        client = c
+        c.start()
+    }
+
+    /** Announces the party with Android's network service discovery (mDNS). */
+    private fun register(name: String, game: String, port: Int) {
+        val manager = app.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+        val info = NsdServiceInfo().apply {
+            serviceName = "DS $name".take(60)
+            serviceType = Lan.NSD_TYPE
+            setPort(port)
+            setAttribute("v", Lan.PROTOCOL.toString())
+            setAttribute("name", name.take(20))
+            setAttribute("game", game.take(60))
+        }
+        val registration = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(info: NsdServiceInfo) {}
+            override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) {}
+            override fun onServiceUnregistered(info: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(info: NsdServiceInfo, error: Int) {}
+        }
+        try {
+            manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
+            nsd = manager
+            nsdRegistration = registration
+        } catch (_: Exception) {
+            // The broadcast discovery still works.
+        }
+    }
+
+    override fun setTimeoutMs(ms: Int) = relay.setTimeoutMs(ms)
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        relay.setLocalId(-1)
+        shutdown()
+    }
+
+    private fun shutdown() {
+        nsdRegistration?.let { r -> try { nsd?.unregisterService(r) } catch (_: Exception) {} }
+        nsdRegistration = null
+        host?.close()
+        client?.close()
+        locks.release()
+    }
+
+    private fun fail(reason: String) {
+        relay.setLocalId(-1)
+        main.post {
+            if (!closed) {
+                closed = true
+                shutdown()
+                listener.onClosed(this, reason)
+            }
+        }
+    }
+}
+
+/**
+ * Finds the parties hosted on the local networks, with both broadcasts and
+ * Android's service discovery (some routers let only one of them through).
+ * [onFound] is called on the main thread, possibly several times per host.
+ */
+class LocalBrowser(context: Context, private val onFound: (LanHostInfo) -> Unit) {
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var closed = false
+    private val locks = NetLocks(app)
+    private val broadcast: LanDiscovery?
+    private val nsd = app.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private var nsdListener: NsdManager.DiscoveryListener? = null
+    // Before Android 14, NsdManager resolves one service at a time.
+    private val toResolve = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
+
+    init {
+        locks.acquire()
+        broadcast = try {
+            LanDiscovery { info -> found(info) }
+        } catch (_: Exception) {
+            null
+        }
+        startNsd()
+    }
+
+    private fun found(info: LanHostInfo) {
+        main.post { if (!closed) onFound(info) }
+    }
+
+    private fun startNsd() {
+        val manager = nsd ?: return
+        val l = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(type: String) {}
+            override fun onDiscoveryStopped(type: String) {}
+            override fun onStartDiscoveryFailed(type: String, error: Int) {}
+            override fun onStopDiscoveryFailed(type: String, error: Int) {}
+            override fun onServiceLost(info: NsdServiceInfo) {}
+            override fun onServiceFound(info: NsdServiceInfo) {
+                main.post {
+                    if (closed) return@post
+                    toResolve.addLast(info)
+                    resolveNext()
+                }
+            }
+        }
+        try {
+            manager.discoverServices(Lan.NSD_TYPE, NsdManager.PROTOCOL_DNS_SD, l)
+            nsdListener = l
+        } catch (_: Exception) {
+        }
+    }
+
+    @Suppress("DEPRECATION") // the replacement needs Android 14
+    private fun resolveNext() {
+        val manager = nsd ?: return
+        if (resolving || closed) return
+        val next = toResolve.removeFirstOrNull() ?: return
+        resolving = true
+        try {
+            manager.resolveService(next, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(info: NsdServiceInfo, error: Int) = done()
+                override fun onServiceResolved(info: NsdServiceInfo) {
+                    val attrs = info.attributes
+                    fun attr(k: String) = attrs[k]?.toString(Charsets.UTF_8) ?: ""
+                    val address = info.host
+                    if (address != null && attr("v") == Lan.PROTOCOL.toString()) {
+                        found(LanHostInfo(address, info.port, attr("name").ifEmpty { info.serviceName }, attr("game"), 0))
+                    }
+                    done()
+                }
+
+                fun done() {
+                    main.post {
+                        resolving = false
+                        resolveNext()
+                    }
+                }
+            })
+        } catch (_: Exception) {
+            resolving = false
+        }
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        broadcast?.close()
+        nsdListener?.let { l -> try { nsd?.stopServiceDiscovery(l) } catch (_: Exception) {} }
+        locks.release()
+    }
+}
+
+/**
+ * Wi-Fi in low-latency mode (no doze between packets) and reception of
+ * broadcasts/mDNS, which many phones filter out to save battery.
+ */
+private class NetLocks(context: Context) {
+    private val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    @Suppress("DEPRECATION")
+    fun acquire() {
+        val w = wifi ?: return
+        try {
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifiLock = w.createWifiLock(mode, "ndsemu:local-play").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {
+        }
+        try {
+            multicastLock = w.createMulticastLock("ndsemu:local-play").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun release() {
+        try { wifiLock?.release() } catch (_: Exception) {}
+        try { multicastLock?.release() } catch (_: Exception) {}
+        wifiLock = null
+        multicastLock = null
+    }
+}

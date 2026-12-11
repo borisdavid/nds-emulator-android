@@ -20,8 +20,12 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
 import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.EmulationThread
@@ -32,8 +36,15 @@ import io.github.borisdavid.ndsemu.input.Binding
 import io.github.borisdavid.ndsemu.input.DsKey
 import io.github.borisdavid.ndsemu.input.Hotkey
 import io.github.borisdavid.ndsemu.input.InputMap
+import io.github.borisdavid.ndsemu.net.Lan
+import io.github.borisdavid.ndsemu.net.LanHostInfo
+import io.github.borisdavid.ndsemu.net.LocalBrowser
+import io.github.borisdavid.ndsemu.net.LocalSession
+import io.github.borisdavid.ndsemu.net.NetPlayer
+import io.github.borisdavid.ndsemu.net.NetSession
 import io.github.borisdavid.ndsemu.net.OnlineSession
 import java.io.File
+import java.net.InetAddress
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
@@ -55,7 +66,7 @@ class EmulatorActivity : Activity() {
     private lateinit var inputMap: InputMap
 
     private lateinit var gameTitle: String
-    private var online: OnlineSession? = null
+    private var net: NetSession? = null
 
     private var viewWidth = 0
     private var viewHeight = 0
@@ -168,7 +179,7 @@ class EmulatorActivity : Activity() {
             2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        online?.setTimeoutMs(settings.netTimeoutMs)
+        net?.setTimeoutMs(settings.netTimeoutMs)
         updateSpeed()
         applyLayout()
     }
@@ -198,7 +209,7 @@ class EmulatorActivity : Activity() {
         val parts = mutableListOf<String>()
         if (settings.showFps && lastFps > 0) parts += "$lastFps i/s"
         if (speed != 1) parts += if (speed == 0) "» max" else "» ×$speed"
-        online?.let { parts += "En ligne ${it.code} · ${it.players.size.coerceAtLeast(1)} j." }
+        net?.let { parts += "${it.label} · ${it.players.size.coerceAtLeast(1)} j." }
         controlsView.statusText = parts.takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
 
@@ -246,7 +257,7 @@ class EmulatorActivity : Activity() {
 
     override fun onDestroy() {
         if (::emulation.isInitialized) {
-            leaveOnline()
+            leaveNet()
             emulation.stopAndJoin()
         }
         super.onDestroy()
@@ -335,6 +346,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_resume to {},
             R.string.menu_save_state to { showStateSlots(save = true) },
             R.string.menu_load_state to { showStateSlots(save = false) },
+            R.string.menu_local to ::showLocal,
             R.string.menu_online to ::showOnline,
             R.string.menu_layout to ::showLayoutChoice,
             R.string.menu_swap to ::swapScreens,
@@ -373,12 +385,16 @@ class EmulatorActivity : Activity() {
     // ---- Online play ----
 
     /** Shows a dialog while the game is paused; [then] runs once it is closed and the game resumed. */
-    private fun dialog(build: AlertDialog.Builder.(choose: (() -> Unit) -> Unit) -> Unit) {
+    private fun dialog(
+        onDismiss: (() -> Unit)? = null,
+        build: AlertDialog.Builder.(choose: (() -> Unit) -> Unit) -> Unit,
+    ): AlertDialog {
         pauseForDialog()
         var next: (() -> Unit)? = null
-        AlertDialog.Builder(this)
+        return AlertDialog.Builder(this)
             .apply { build { next = it } }
             .setOnDismissListener {
+                onDismiss?.invoke()
                 resumeAfterDialog()
                 next?.invoke()
             }
@@ -386,7 +402,7 @@ class EmulatorActivity : Activity() {
     }
 
     private fun showOnline() {
-        online?.let { showRoom(it); return }
+        net?.let { showRoom(it); return }
         if (settings.serverUrl.isBlank()) {
             dialog { choose ->
                 setTitle(R.string.online_title)
@@ -432,56 +448,64 @@ class EmulatorActivity : Activity() {
     }
 
     private fun joinRoom(code: String, create: Boolean) {
-        leaveOnline()
+        startSession(getString(R.string.online_connecting, code)) { listener ->
+            OnlineSession(
+                serverUrl = settings.serverUrl,
+                code = code,
+                create = create,
+                nickname = settings.nickname,
+                game = gameTitle,
+                timeoutMs = settings.netTimeoutMs,
+                listener = listener,
+            )
+        }
+    }
+
+    /** Leaves the current party, then starts the one made by [create]. */
+    private fun startSession(message: String?, create: (NetSession.Listener) -> NetSession) {
+        leaveNet()
         var shown = false
-        val session = OnlineSession(
-            serverUrl = settings.serverUrl,
-            code = code,
-            create = create,
-            nickname = settings.nickname,
-            game = gameTitle,
-            timeoutMs = settings.netTimeoutMs,
-            listener = object : OnlineSession.Listener {
-                private var known = emptyList<OnlineSession.Player>()
+        val listener = object : NetSession.Listener {
+            private var known = emptyList<NetPlayer>()
 
-                override fun onPlayers(session: OnlineSession, players: List<OnlineSession.Player>) {
-                    if (session !== online) return
-                    if (!shown) {
-                        // In the room: show the code to share and who is there.
-                        shown = true
-                        if (!isFinishing) showRoom(session)
-                    } else {
-                        players.filter { p -> known.none { it.id == p.id } }
-                            .forEach { toast(getString(R.string.online_joined, it.name)) }
-                        known.filter { p -> players.none { it.id == p.id } }
-                            .forEach { toast(getString(R.string.online_player_left, it.name)) }
-                    }
-                    known = players
-                    updateStatus()
+            override fun onPlayers(session: NetSession, players: List<NetPlayer>) {
+                if (session !== net) return
+                if (!shown) {
+                    // In: show who is there (and the code to share).
+                    shown = true
+                    if (!isFinishing) showRoom(session)
+                } else {
+                    players.filter { p -> known.none { it.id == p.id } }
+                        .forEach { toast(getString(R.string.online_joined, it.name)) }
+                    known.filter { p -> players.none { it.id == p.id } }
+                        .forEach { toast(getString(R.string.online_player_left, it.name)) }
                 }
+                known = players
+                updateStatus()
+            }
 
-                override fun onClosed(session: OnlineSession, reason: String) {
-                    if (session !== online) return
-                    leaveOnline()
-                    if (!isFinishing) {
-                        dialog {
-                            setTitle(R.string.online_lost)
-                            setMessage(reason)
-                            setPositiveButton(android.R.string.ok, null)
-                        }
+            override fun onClosed(session: NetSession, reason: String) {
+                if (session !== net) return
+                leaveNet()
+                if (!isFinishing) {
+                    dialog {
+                        setTitle(if (session is LocalSession) R.string.local_lost else R.string.online_lost)
+                        setMessage(reason)
+                        setPositiveButton(android.R.string.ok, null)
                     }
                 }
-            },
-        )
-        online = session
+            }
+        }
+        val session = create(listener)
+        net = session
         emulation.post { it.attachRelay(session.relay) }
-        toast(getString(R.string.online_connecting, code))
+        message?.let { toast(it) }
         updateStatus()
     }
 
-    private fun leaveOnline() {
-        val session = online ?: return
-        online = null
+    private fun leaveNet() {
+        val session = net ?: return
+        net = null
         session.close()
         // Unplug from the emulator before freeing the native side.
         emulation.post { core ->
@@ -491,7 +515,7 @@ class EmulatorActivity : Activity() {
         updateStatus()
     }
 
-    private fun showRoom(session: OnlineSession) {
+    private fun showRoom(session: NetSession) {
         val text = StringBuilder()
         val players = session.players
         val wireless = session.relay.connectedMask
@@ -505,27 +529,169 @@ class EmulatorActivity : Activity() {
             }
             text.append('\n')
         }
-        if (players.size < 2) text.append('\n').append(getString(R.string.online_waiting, session.code)).append('\n')
+        val local = session as? LocalSession
+        if (players.size < 2) {
+            text.append('\n')
+            if (local == null) {
+                text.append(getString(R.string.online_waiting, (session as OnlineSession).code))
+            } else {
+                val address = Lan.localAddresses().firstOrNull()
+                text.append(getString(R.string.local_waiting))
+                if (address != null) text.append(' ').append(getString(R.string.local_address, address))
+            }
+            text.append('\n')
+        }
         text.append('\n').append(getString(R.string.online_howto))
 
         dialog { choose ->
-            setTitle(getString(R.string.online_room, session.code))
+            setTitle(
+                when {
+                    local == null -> getString(R.string.online_room, (session as OnlineSession).code)
+                    local.isHost -> getString(R.string.local_room_host)
+                    else -> getString(R.string.local_room)
+                },
+            )
             setMessage(text)
             setPositiveButton(R.string.online_close, null)
-            setNeutralButton(R.string.online_share) { _, _ ->
-                choose {
-                    val share = Intent(Intent.ACTION_SEND)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, getString(R.string.online_share_text, session.code))
-                    startActivity(Intent.createChooser(share, getString(R.string.online_share)))
+            if (session is OnlineSession) {
+                setNeutralButton(R.string.online_share) { _, _ ->
+                    choose {
+                        val share = Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, getString(R.string.online_share_text, session.code))
+                        startActivity(Intent.createChooser(share, getString(R.string.online_share)))
+                    }
                 }
             }
-            setNegativeButton(R.string.online_leave) { _, _ ->
+            setNegativeButton(if (local != null) R.string.local_leave else R.string.online_leave) { _, _ ->
                 choose {
-                    leaveOnline()
-                    toast(getString(R.string.online_left))
+                    leaveNet()
+                    toast(getString(if (local != null) R.string.local_left else R.string.online_left))
                 }
             }
+        }
+    }
+
+    // ---- Local play (same Wi-Fi) ----
+
+    private fun showLocal() {
+        net?.let { showRoom(it); return }
+        dialog { choose ->
+            setTitle(R.string.local_title)
+            setMessage(R.string.local_intro)
+            setPositiveButton(R.string.local_host) { _, _ -> choose(::hostLocal) }
+            setNeutralButton(R.string.local_join) { _, _ -> choose(::searchLocal) }
+            setNegativeButton(R.string.online_close, null)
+        }
+    }
+
+    private fun hostLocal() {
+        startSession(null) { listener ->
+            LocalSession.host(this, settings.nickname, gameTitle, settings.netTimeoutMs, listener)
+        }
+    }
+
+    private fun joinLocal(address: InetAddress, port: Int) {
+        startSession(getString(R.string.local_connecting)) { listener ->
+            LocalSession.join(this, address, port, settings.nickname, gameTitle, settings.netTimeoutMs, listener)
+        }
+    }
+
+    /** Lists the parties found on the local network, as they show up. */
+    private fun searchLocal() {
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val hosts = mutableListOf<LanHostInfo>()
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val status = TextView(this).apply {
+            setText(R.string.local_searching)
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val list = ListView(this).apply { this.adapter = adapter }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(status)
+            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * density).toInt()))
+        }
+
+        fun describe(h: LanHostInfo): String {
+            val parts = mutableListOf(h.name)
+            if (h.game.isNotEmpty()) parts += if (h.game == gameTitle) getString(R.string.local_same_game) else h.game
+            if (h.players > 0) parts += resources.getQuantityString(R.plurals.local_players, h.players, h.players)
+            return parts.joinToString(" — ")
+        }
+
+        val browser = LocalBrowser(this) { found ->
+            // The same phone can show up through both ways of searching.
+            val i = hosts.indexOfFirst { it.key == found.key || (it.port == found.port && it.name == found.name) }
+            if (i >= 0) {
+                if (found.players > 0 || hosts[i].players == 0) {
+                    hosts[i] = found.copy(address = hosts[i].address)
+                    adapter.remove(adapter.getItem(i))
+                    adapter.insert(describe(hosts[i]), i)
+                }
+            } else {
+                hosts += found
+                adapter.add(describe(found))
+            }
+            status.setText(R.string.local_found)
+        }
+        val hint = Runnable { if (hosts.isEmpty()) status.setText(R.string.local_not_found) }
+        status.postDelayed(hint, 6000)
+
+        lateinit var shown: AlertDialog
+        shown = dialog(onDismiss = {
+            status.removeCallbacks(hint)
+            browser.close()
+        }) { choose ->
+            setTitle(R.string.local_join_title)
+            setView(content)
+            setNeutralButton(R.string.local_by_address) { _, _ -> choose(::askLocalAddress) }
+            setNegativeButton(android.R.string.cancel, null)
+            list.setOnItemClickListener { _, _, position, _ ->
+                val h = hosts[position]
+                choose { joinLocal(h.address, h.port) }
+                shown.dismiss()
+            }
+        }
+    }
+
+    private fun askLocalAddress() {
+        val input = EditText(this).apply {
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_PHONE // digits and dots
+            hint = "192.168.1.20"
+        }
+        val frame = FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        dialog { choose ->
+            setTitle(R.string.local_address_title)
+            setMessage(R.string.local_address_help)
+            setView(frame)
+            setPositiveButton(R.string.online_join_button) { _, _ ->
+                val text = input.text.toString().trim()
+                val host = text.substringBefore(':')
+                val port = text.substringAfter(':', "").toIntOrNull() ?: Lan.GAME_PORT
+                choose {
+                    if (host.isEmpty()) return@choose
+                    Thread {
+                        // A name lookup must not run on the main thread.
+                        val address = try {
+                            InetAddress.getByName(host)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        runOnUiThread {
+                            if (address == null) toast(getString(R.string.local_bad_address))
+                            else joinLocal(address, port)
+                        }
+                    }.start()
+                }
+            }
+            setNegativeButton(android.R.string.cancel, null)
         }
     }
 

@@ -23,7 +23,13 @@ Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.n
 - **Boutons à l'écran** : opacité, taille et vibration réglables ; ils se masquent quand une manette est utilisée.
 - **Manette Bluetooth/USB** : stick analogique, gâchettes, et configuration de chaque bouton (y compris sauvegarde/chargement rapide, inversion des écrans, menu).
 - **Performances** : recompilateur JIT et rendu 3D sur un second cœur.
+- **Jeu local (même Wi-Fi)** : sans internet ni serveur. Chaque joueur lance le même jeu ; l'un choisit menu du jeu → « Jeu local » → « Héberger », les autres « Rejoindre » et touchent la partie trouvée. Les téléphones se parlent directement (UDP), avec quelques millisecondes de délai : les courses et jeux d'action restent fluides. Sans box, active le partage de connexion d'un téléphone et connecte l'autre dessus.
 - **Jeu en ligne** : le Wi-Fi local de la DS passe par internet. Chaque joueur lance le même jeu, l'un crée un salon (menu du jeu → « Jeu en ligne… »), les autres le rejoignent avec son code, puis on utilise le mode multijoueur sans fil du jeu comme avec de vraies consoles. Il faut un serveur relais, gratuit à installer : voir [server/README.md](server/README.md).
+
+### Jeu local : à savoir
+
+- La recherche des parties passe par le broadcast UDP et mDNS. Certaines box les bloquent (réseau « invité », isolement des appareils) : entre alors l'adresse affichée par l'hôte (« Entrer l'adresse »), ou utilise le partage de connexion d'un des téléphones.
+- Pendant la partie, l'application garde le Wi-Fi en mode faible latence.
 
 ### Jeu en ligne : à savoir
 
@@ -37,8 +43,9 @@ Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.n
 |---|---|---|
 | 1 | App Android + cœur melonDS : charger une ROM et jouer | ✅ |
 | 2 | Confort sur téléphone : bibliothèque, disposition des écrans, boutons réglables, manette configurable, sauvegardes d'état, avance rapide | ✅ |
-| 3 | Jeu en ligne : la Wi-Fi locale de la DS relayée par internet via un serveur avec code de salon | ✅ cette version |
-| 4 | Jeu à proximité : Wi-Fi Direct entre téléphones | à venir |
+| 3 | Jeu en ligne : la Wi-Fi locale de la DS relayée par internet via un serveur avec code de salon | ✅ |
+| 4 | Jeu local : même Wi-Fi ou partage de connexion, découverte automatique, UDP direct | ✅ cette version |
+| 5 | Wi-Fi Direct (sans box ni partage de connexion) | à venir |
 
 ## Architecture
 
@@ -53,6 +60,8 @@ app/src/main/cpp/
   tests/SmokeTest.cpp        test sur PC avec une mini ROM générée (aucun jeu requis)
   tests/RelayTest.cpp        test du jeu en ligne avec un faux serveur (latence simulée)
 app/src/main/java/io/github/borisdavid/ndsemu/
+  net/     NetSession ; OnlineSession (serveur relais) ; LanLink + LocalSession
+           (jeu local : hôte = relais, UDP direct, découverte broadcast/mDNS)
   core/    NativeCore (JNI), EmulationThread (boucle à 59,8 i/s, son, avance rapide),
            Settings, SaveStates
   library/ RomLibrary (recherche des .nds, titre et icône lus dans la bannière)

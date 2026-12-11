@@ -66,8 +66,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build debug APK and run the JVM tests (local play)
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk ds-emulateur-debug.apk
       - uses: actions/upload-artifact@v4
