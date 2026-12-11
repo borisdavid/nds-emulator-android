@@ -15,8 +15,8 @@ import java.security.SecureRandom
 /** App preferences. */
 class Settings(context: Context) {
     companion object {
-        /** Relay server used when none is set in the settings. */
-        const val DEFAULT_SERVER = ""
+        /** Relay server used when none is set in the settings (Boris's, see server/README.md). */
+        const val DEFAULT_SERVER = "https://ds-emulateur-relais.bdavid-b99.workers.dev"
     }
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -50,7 +50,7 @@ class Settings(context: Context) {
 
     /** Address of the relay server (see server/README.md). Both players must use the same one. */
     var serverUrl: String
-        get() = prefs.getString("server_url", null) ?: DEFAULT_SERVER
+        get() = prefs.getString("server_url", null)?.takeUnless { it.isBlank() } ?: DEFAULT_SERVER
         set(value) = prefs.edit().putString("server_url", value.trim()).apply()
 
     /**

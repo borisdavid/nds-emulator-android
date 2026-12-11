@@ -10,5 +10,7 @@
   },
   // The free plan only offers SQLite-backed Durable Objects.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": false }
 }
