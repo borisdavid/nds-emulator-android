@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.borisdavid.ndsemu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         ndk {
             // arm64: almost every phone sold since 2017. x86_64: emulators/Chromebooks.
@@ -25,6 +25,18 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static")
                 cppFlags += listOf("-fexceptions", "-frtti")
             }
+        }
+    }
+
+    signingConfigs {
+        // A fixed key committed to the repo (debug keys are not secret), so
+        // every APK built by CI can be installed over the previous one
+        // without uninstalling, which would delete the game saves.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 

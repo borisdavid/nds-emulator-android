@@ -6,27 +6,145 @@ package io.github.borisdavid.ndsemu.core
 
 import android.content.Context
 import android.net.Uri
+import io.github.borisdavid.ndsemu.input.InputMap
+import io.github.borisdavid.ndsemu.ui.LayoutMode
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.SecureRandom
 
 /** App preferences. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    private fun bool(key: String, default: Boolean) = prefs.getBoolean(key, default)
+    private fun putBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+    private fun int(key: String, default: Int) = prefs.getInt(key, default)
+    private fun putInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+
+    // ---- Emulation ----
+
     var useJit: Boolean
-        get() = prefs.getBoolean("jit", true)
-        set(value) = prefs.edit().putBoolean("jit", value).apply()
+        get() = bool("jit", true)
+        set(value) = putBool("jit", value)
+
+    /** 3D graphics drawn on a second CPU core. */
+    var threaded3D: Boolean
+        get() = bool("threaded_3d", true)
+        set(value) = putBool("threaded_3d", value)
+
+    /** Fast-forward speed: 2, 3 or 4 times normal speed, or 0 for "as fast as possible". */
+    var fastForwardSpeed: Int
+        get() = int("ff_speed", 3)
+        set(value) = putInt("ff_speed", value)
 
     var nickname: String
         get() = prefs.getString("nickname", "Joueur") ?: "Joueur"
         set(value) = prefs.edit().putString("nickname", value).apply()
 
-    var lastRomUri: Uri?
-        get() = prefs.getString("last_rom_uri", null)?.let(Uri::parse)
-        set(value) = prefs.edit().putString("last_rom_uri", value?.toString()).apply()
+    // ---- Screens ----
 
-    var lastRomName: String?
-        get() = prefs.getString("last_rom_name", null)
-        set(value) = prefs.edit().putString("last_rom_name", value).apply()
+    var layoutPortrait: LayoutMode
+        get() = LayoutMode.fromId(int("layout_portrait", LayoutMode.STACKED.id))
+        set(value) = putInt("layout_portrait", value.id)
+
+    var layoutLandscape: LayoutMode
+        get() = LayoutMode.fromId(int("layout_landscape", LayoutMode.STACKED.id))
+        set(value) = putInt("layout_landscape", value.id)
+
+    /** Exchanges the roles of the two DS screens in every layout. */
+    var swapScreens: Boolean
+        get() = bool("swap_screens", false)
+        set(value) = putBool("swap_screens", value)
+
+    /** Smooth (bilinear) scaling instead of sharp pixels. */
+    var smoothScreens: Boolean
+        get() = bool("smooth_screens", false)
+        set(value) = putBool("smooth_screens", value)
+
+    /** 0 = follow the phone, 1 = always portrait, 2 = always landscape. */
+    var orientation: Int
+        get() = int("orientation", 0)
+        set(value) = putInt("orientation", value)
+
+    var showFps: Boolean
+        get() = bool("show_fps", false)
+        set(value) = putBool("show_fps", value)
+
+    // ---- On-screen controls ----
+
+    /** Button opacity in percent. */
+    var controlsOpacity: Int
+        get() = int("controls_opacity", 60)
+        set(value) = putInt("controls_opacity", value)
+
+    /** Button size in percent of the default size. */
+    var controlsSize: Int
+        get() = int("controls_size", 100)
+        set(value) = putInt("controls_size", value)
+
+    var haptics: Boolean
+        get() = bool("haptics", true)
+        set(value) = putBool("haptics", value)
+
+    /** Hide the on-screen buttons as soon as a gamepad button is pressed. */
+    var hideControlsWithGamepad: Boolean
+        get() = bool("hide_controls_gamepad", true)
+        set(value) = putBool("hide_controls_gamepad", value)
+
+    // ---- Gamepad ----
+
+    var inputMap: InputMap
+        get() = prefs.getString("input_map", null)?.let(InputMap::decode) ?: InputMap.default()
+        set(value) = prefs.edit().putString("input_map", value.encode()).apply()
+
+    // ---- Library ----
+
+    /** Folder chosen by the user, scanned for .nds files. */
+    var romFolder: Uri?
+        get() = prefs.getString("rom_folder", null)?.let(Uri::parse)
+        set(value) = prefs.edit().putString("rom_folder", value?.toString()).apply()
+
+    data class RecentGame(val uri: Uri, val name: String, val playedAt: Long)
+
+    /** Most recently played games, newest first. */
+    val recentGames: List<RecentGame>
+        get() {
+            val raw = prefs.getString("recent_games", null) ?: return legacyLastGame()
+            return try {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map {
+                    val o = arr.getJSONObject(it)
+                    RecentGame(Uri.parse(o.getString("uri")), o.getString("name"), o.optLong("at"))
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    fun addRecentGame(uri: Uri, name: String) {
+        val list = listOf(RecentGame(uri, name, System.currentTimeMillis())) +
+            recentGames.filter { it.uri != uri }
+        val arr = JSONArray()
+        list.take(20).forEach {
+            arr.put(JSONObject().put("uri", it.uri.toString()).put("name", it.name).put("at", it.playedAt))
+        }
+        prefs.edit().putString("recent_games", arr.toString()).apply()
+    }
+
+    fun removeRecentGame(uri: Uri) {
+        val arr = JSONArray()
+        recentGames.filter { it.uri != uri }.forEach {
+            arr.put(JSONObject().put("uri", it.uri.toString()).put("name", it.name).put("at", it.playedAt))
+        }
+        prefs.edit().putString("recent_games", arr.toString()).apply()
+    }
+
+    // Version 1 of the app only remembered the last game.
+    private fun legacyLastGame(): List<RecentGame> {
+        val uri = prefs.getString("last_rom_uri", null) ?: return emptyList()
+        val name = prefs.getString("last_rom_name", null) ?: return emptyList()
+        return listOf(RecentGame(Uri.parse(uri), name, 0))
+    }
 
     /**
      * Last 3 bytes of the emulated DS's MAC address, random per install, so

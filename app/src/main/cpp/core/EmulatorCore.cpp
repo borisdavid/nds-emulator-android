@@ -21,6 +21,7 @@
 #include "NDSCart.h"
 #include "Platform.h"
 #include "SPI_Firmware.h"
+#include "Savestate.h"
 
 using namespace melonDS;
 
@@ -98,6 +99,11 @@ void EmulatorCore::CreateConsole()
 
     NDS = std::make_unique<melonDS::NDS>(std::move(args), this);
     NDS->SPI.GetPowerMan()->SetBatteryLevelOkay(true);
+
+    RendererSettings renderSettings {};
+    renderSettings.ScaleFactor = 1;
+    renderSettings.Threaded = Config.Threaded3D;
+    NDS->GetRenderer().SetRenderSettings(renderSettings);
 }
 
 void EmulatorCore::SyncClock()
@@ -299,6 +305,91 @@ void EmulatorCore::FlushSave(bool force)
         rename(tmp.c_str(), SavePath.c_str());
     else
         Platform::Log(Platform::LogLevel::Error, "Short write on save %s\n", tmp.c_str());
+}
+
+static bool WriteWholeFile(const std::string& path, const void* data, size_t len)
+{
+    // Temporary file + rename: a crash never leaves a half-written file.
+    std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = fwrite(data, 1, len, f) == len;
+    ok = (fflush(f) == 0) && ok;
+    fclose(f);
+    if (!ok || rename(tmp.c_str(), path.c_str()) != 0)
+    {
+        remove(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool EmulatorCore::SaveState(const std::string& path, std::string& error)
+{
+    if (!IsRunning())
+    {
+        error = "Aucun jeu en cours.";
+        return false;
+    }
+    Savestate state;
+    if (state.Error || !NDS->DoSavestate(&state) || state.Error)
+    {
+        error = "La sauvegarde d'état a échoué.";
+        return false;
+    }
+    state.Finish();
+    if (!WriteWholeFile(path, state.Buffer(), state.Length()))
+    {
+        error = "Impossible d'écrire le fichier de sauvegarde d'état.";
+        return false;
+    }
+    return true;
+}
+
+bool EmulatorCore::LoadState(const std::string& path, std::string& error)
+{
+    if (!NDS || !NDS->GetNDSCart())
+    {
+        error = "Aucun jeu en cours.";
+        return false;
+    }
+    std::vector<u8> data = ReadWholeFile(path);
+    if (data.empty())
+    {
+        error = "Cet emplacement est vide.";
+        return false;
+    }
+
+    // Keep the current console state, to roll back if the file is bad.
+    auto backup = std::make_unique<Savestate>();
+    if (backup->Error || !NDS->DoSavestate(backup.get()) || backup->Error)
+    {
+        error = "Mémoire insuffisante pour charger l'état.";
+        return false;
+    }
+    backup->Finish();
+
+    // The state carries its own copy of the game's save memory, which will
+    // replace the save file: keep the current one as a backup.
+    FlushSave(true);
+    if (!SavePath.empty())
+    {
+        std::vector<u8> save = ReadWholeFile(SavePath);
+        if (!save.empty()) WriteWholeFile(SavePath + ".bak", save.data(), save.size());
+    }
+
+    Savestate state(data.data(), (u32)data.size(), false);
+    if (state.Error || !NDS->DoSavestate(&state) || state.Error)
+    {
+        Savestate restore(backup->Buffer(), backup->Length(), false);
+        NDS->DoSavestate(&restore);
+        error = "Ce fichier d'état est invalide ou vient d'une autre version.";
+        return false;
+    }
+    // Rendering and the clock continue from the loaded state.
+    Running = true;
+    if (!NDS->IsRunning()) NDS->Start();
+    return true;
 }
 
 void EmulatorCore::OnStop()

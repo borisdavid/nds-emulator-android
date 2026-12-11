@@ -1,12 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DS Émulateur</string>
-    <string name="open_rom">Ouvrir une ROM (.nds)</string>
-    <string name="resume_last">Reprendre : %1$s</string>
-    <string name="use_jit">Recompilateur JIT (plus rapide, désactiver en cas de plantage)</string>
-    <string name="intro">Choisis une ROM Nintendo DS (.nds) que tu possèdes. Aucun jeu n\'est fourni avec l\'application.</string>
+
+    <!-- Home screen / library -->
+    <string name="open_rom">Ouvrir un fichier</string>
+    <string name="choose_folder">Choisir le dossier des jeux</string>
+    <string name="change_folder">Changer de dossier</string>
+    <string name="settings">Réglages</string>
+    <string name="intro">Choisis le dossier où se trouvent tes ROM Nintendo DS (.nds) : tous les jeux apparaîtront ici. Aucun jeu n\'est fourni avec l\'application.</string>
+    <string name="library_loading">Recherche des jeux…</string>
+    <string name="library_empty">Aucun fichier .nds trouvé dans ce dossier.</string>
+    <string name="library_recent">Joué récemment</string>
+    <string name="library_all">Tous les jeux</string>
+    <string name="cannot_open">Impossible d\'ouvrir ce jeu. Il a peut-être été déplacé.</string>
     <string name="about">Basé sur melonDS (GPLv3). Jeu en réseau : bientôt.</string>
+
+    <!-- Game -->
     <string name="error_title">Impossible de lancer le jeu</string>
-    <string name="menu_reset">Redémarrer</string>
+    <string name="menu_resume">Reprendre</string>
+    <string name="menu_save_state">Sauvegarder l\'état…</string>
+    <string name="menu_load_state">Charger un état…</string>
+    <string name="menu_layout">Disposition des écrans…</string>
+    <string name="menu_swap">Inverser les écrans</string>
+    <string name="menu_settings">Réglages…</string>
+    <string name="menu_reset">Redémarrer le jeu</string>
     <string name="menu_quit">Quitter</string>
+    <string name="layout_title_portrait">Disposition en portrait</string>
+    <string name="layout_title_landscape">Disposition en paysage</string>
+    <string name="state_slot">Emplacement %1$d</string>
+    <string name="state_quick">(rapide)</string>
+    <string name="state_auto">Sortie automatique</string>
+    <string name="state_empty">vide</string>
+    <string name="state_saved">État sauvegardé (emplacement %1$d)</string>
+    <string name="state_loaded">État chargé</string>
+    <string name="resume_title">Reprendre la partie ?</string>
+    <string name="resume_message">Tu as quitté ce jeu le %1$s. Reprendre exactement là où tu en étais ?</string>
+    <string name="resume_yes">Reprendre</string>
+    <string name="resume_no">Démarrer normalement</string>
+
+    <!-- Settings -->
+    <string name="settings_screens">Écrans</string>
+    <string name="settings_controls">Boutons à l\'écran</string>
+    <string name="settings_gamepad">Manette</string>
+    <string name="settings_emulation">Émulation</string>
+    <string name="settings_layout_portrait">Disposition en portrait</string>
+    <string name="settings_layout_landscape">Disposition en paysage</string>
+    <string name="settings_swap">Inverser les deux écrans</string>
+    <string name="settings_smooth">Lisser l\'image (moins pixelisée)</string>
+    <string name="settings_orientation">Orientation</string>
+    <string name="settings_show_fps">Afficher les images par seconde</string>
+    <string name="settings_opacity">Opacité</string>
+    <string name="settings_size">Taille</string>
+    <string name="settings_haptics">Vibration au toucher</string>
+    <string name="settings_hide_gamepad">Masquer les boutons quand une manette est utilisée</string>
+    <string name="settings_configure_gamepad">Configurer les boutons de la manette</string>
+    <string name="settings_ff_speed">Vitesse de l\'avance rapide</string>
+    <string name="settings_jit">Recompilateur JIT (plus rapide, désactiver en cas de plantage)</string>
+    <string name="settings_threaded_3d">Rendu 3D sur un second cœur (plus rapide)</string>
+    <string name="settings_nickname">Pseudo sur la console</string>
+    <string name="settings_restart_note">Les réglages d\'émulation s\'appliquent au prochain lancement d\'un jeu.</string>
+
+    <!-- Gamepad mapping -->
+    <string name="gamepad_title">Boutons de la manette</string>
+    <string name="gamepad_help">Touche une ligne puis appuie sur le bouton de la manette à utiliser. Appui long sur une ligne pour l\'effacer. Le stick gauche et la croix commandent toujours la croix de la DS.</string>
+    <string name="gamepad_waiting">Appuie sur un bouton de la manette pour : %1$s</string>
+    <string name="gamepad_none">aucun</string>
+    <string name="gamepad_clear">Effacer</string>
+    <string name="gamepad_reset">Revenir aux réglages par défaut</string>
 </resources>

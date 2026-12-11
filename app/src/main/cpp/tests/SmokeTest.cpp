@@ -109,6 +109,33 @@ int main(int argc, char** argv)
     printf("audio frames available: %d\n", frames);
     Check(frames > 0, "audio output is produced");
 
+    // Save state round trip: the picture after loading must match the
+    // picture right after saving.
+    std::string statePath = tmpDir + "/smoketest.ml1";
+    remove(statePath.c_str());
+    Check(core.SaveState(statePath, error), "save state is written");
+    if (!error.empty()) printf("SaveState error: %s\n", error.c_str());
+    std::vector<u32> before(FramebufferPixels);
+    core.RunFrame();
+    core.CopyFramebuffer(before.data());
+    for (int i = 0; i < 30; i++) core.RunFrame();
+    error.clear();
+    Check(core.LoadState(statePath, error), "save state is loaded");
+    if (!error.empty()) printf("LoadState error: %s\n", error.c_str());
+    core.RunFrame();
+    std::vector<u32> after(FramebufferPixels);
+    core.CopyFramebuffer(after.data());
+    Check(before == after, "picture after loading the state matches");
+    Check(core.IsRunning(), "console still running after loading a state");
+
+    // A bad file must be refused without breaking the running game.
+    std::string badPath = tmpDir + "/smoketest-bad.ml2";
+    if (FILE* f = fopen(badPath.c_str(), "wb")) { fputs("not a state", f); fclose(f); }
+    error.clear();
+    Check(!core.LoadState(badPath, error) && !error.empty(), "invalid state file is refused");
+    for (int i = 0; i < 10; i++) core.RunFrame();
+    Check(core.IsRunning(), "console still running after a refused state");
+
     core.Reset();
     for (int i = 0; i < 10; i++) core.RunFrame();
     Check(core.IsRunning(), "reset works");
