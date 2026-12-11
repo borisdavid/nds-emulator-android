@@ -4,6 +4,8 @@ Petit serveur qui relie les téléphones d'un même **salon** : chaque console �
 
 Il tourne sur **Cloudflare Workers** (Durable Objects), dont l'offre gratuite suffit pour jouer entre amis, sans carte bancaire.
 
+L'application utilise par défaut le serveur `https://ds-emulateur-relais.bdavid-b99.workers.dev` : rien à régler pour jouer. Il est redéployé automatiquement par Cloudflare à chaque modification de `server/` sur `main`.
+
 ## Installer son propre serveur (gratuit, ~5 minutes, faisable depuis un téléphone)
 
 1. Crée un compte gratuit sur [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up) et valide ton adresse e-mail.
@@ -12,7 +14,7 @@ Il tourne sur **Cloudflare Workers** (Durable Objects), dont l'offre gratuite su
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/borisdavid/nds-emulator-android/tree/main/server)
 
 3. À la fin, Cloudflare affiche l'adresse du serveur, du type `https://ds-emulateur-relais.<ton-nom>.workers.dev`. Ouvre-la : la page doit afficher « Serveur de jeu en ligne DS Émulateur : OK ».
-4. Dans l'application : **Réglages → Jeu en ligne → Adresse du serveur**, colle cette adresse. Tous les joueurs doivent mettre la même.
+4. Dans l'application : **Réglages → Jeu en ligne → Adresse du serveur**, colle cette adresse (vide = serveur par défaut). Tous les joueurs doivent mettre la même.
 
 ### Ce que permet l'offre gratuite
 
