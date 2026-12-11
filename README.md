@@ -23,14 +23,21 @@ Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.n
 - **Boutons à l'écran** : opacité, taille et vibration réglables ; ils se masquent quand une manette est utilisée.
 - **Manette Bluetooth/USB** : stick analogique, gâchettes, et configuration de chaque bouton (y compris sauvegarde/chargement rapide, inversion des écrans, menu).
 - **Performances** : recompilateur JIT et rendu 3D sur un second cœur.
+- **Jeu en ligne** : le Wi-Fi local de la DS passe par internet. Chaque joueur lance le même jeu, l'un crée un salon (menu du jeu → « Jeu en ligne… »), les autres le rejoignent avec son code, puis on utilise le mode multijoueur sans fil du jeu comme avec de vraies consoles. Il faut un serveur relais, gratuit à installer : voir [server/README.md](server/README.md).
+
+### Jeu en ligne : à savoir
+
+- La DS a été conçue pour jouer à quelques mètres de distance : chaque échange attend la réponse de l'autre console. Par internet, cela ralentit les jeux qui échangent en continu (courses, action) selon la qualité de la connexion. Les échanges et combats (Pokémon…) et les jeux au tour par tour s'en sortent bien. Le Wi-Fi est plus fiable que la 4G/5G.
+- Si la partie se coupe, choisis une attente plus longue dans Réglages → Jeu en ligne.
+- Rejoins le salon avant de lancer le mode sans fil dans le jeu, et évite de mettre en pause pendant la partie (les autres attendent).
 
 ## Feuille de route
 
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | App Android + cœur melonDS : charger une ROM et jouer | ✅ |
-| 2 | Confort sur téléphone : bibliothèque, disposition des écrans, boutons réglables, manette configurable, sauvegardes d'état, avance rapide | ✅ cette version |
-| 3 | Jeu en ligne : la Wi-Fi locale de la DS relayée par internet via un serveur avec code de salon | à venir |
+| 2 | Confort sur téléphone : bibliothèque, disposition des écrans, boutons réglables, manette configurable, sauvegardes d'état, avance rapide | ✅ |
+| 3 | Jeu en ligne : la Wi-Fi locale de la DS relayée par internet via un serveur avec code de salon | ✅ cette version |
 | 4 | Jeu à proximité : Wi-Fi Direct entre téléphones | à venir |
 
 ## Architecture
@@ -41,8 +48,10 @@ app/src/main/cpp/
   core/EmulatorCore.*        une DS émulée : ROM, images, son, touches, sauvegardes
   core/Platform_Android.cpp  implémentation de l'interface Platform de melonDS
   core/MultiplayerBackend.h  point d'extension pour le jeu en réseau (étapes 3 et 4)
+  core/RelayBackend.*        jeu en ligne : Wi-Fi DS <-> messages du serveur relais
   jni/NativeBridge.cpp       pont JNI vers Kotlin
   tests/SmokeTest.cpp        test sur PC avec une mini ROM générée (aucun jeu requis)
+  tests/RelayTest.cpp        test du jeu en ligne avec un faux serveur (latence simulée)
 app/src/main/java/io/github/borisdavid/ndsemu/
   core/    NativeCore (JNI), EmulationThread (boucle à 59,8 i/s, son, avance rapide),
            Settings, SaveStates
@@ -50,9 +59,11 @@ app/src/main/java/io/github/borisdavid/ndsemu/
   ui/      MainActivity (bibliothèque), EmulatorActivity, ScreenLayout, ScreenView,
            ControlsView, SettingsActivity, GamepadActivity
   input/   DsKey, InputMap (boutons de manette -> touches DS ou fonctions)
+  net/     OnlineSession (WebSocket vers le relais, salons), NativeRelay (JNI)
+server/                      serveur relais (Cloudflare Worker), voir server/README.md
 ```
 
-Le jeu à plusieurs de la DS passe par les fonctions `MP_*` de melonDS. Elles sont toutes redirigées vers un `MultiplayerBackend`, qu'il suffira d'implémenter pour le relais internet puis pour le Wi-Fi Direct, sans toucher au reste.
+Le jeu à plusieurs de la DS passe par les fonctions `MP_*` de melonDS. Elles sont toutes redirigées vers un `MultiplayerBackend`. `RelayBackend` l'implémente pour le jeu en ligne ; le Wi-Fi Direct (étape 4) en sera un autre.
 
 ## Compiler
 
@@ -71,6 +82,7 @@ cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-host --target ndsemu_smoketest
 ./build-host/ndsemu_smoketest /tmp        # interpréteur
 ./build-host/ndsemu_smoketest /tmp jit    # recompilateur JIT
+cmake --build build-host --target ndsemu_relaytest && ./build-host/ndsemu_relaytest
 ```
 
 GitHub Actions compile l'APK et lance ce test à chaque modification.

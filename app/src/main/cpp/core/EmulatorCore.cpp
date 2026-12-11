@@ -200,6 +200,9 @@ void EmulatorCore::Reset()
 {
     if (!NDS || !NDS->GetNDSCart()) return;
     FlushSave(true);
+    // The rebooted console starts with its wireless off.
+    if (WifiOn && Multiplayer) Multiplayer->End();
+    WifiOn = false;
     NDS->Reset();
     NDS->SetupDirectBoot(RomName);
     SyncClock();
@@ -399,7 +402,10 @@ void EmulatorCore::OnStop()
 
 void EmulatorCore::SetMultiplayerBackend(std::shared_ptr<MultiplayerBackend> backend)
 {
+    if (backend == Multiplayer) return;
+    if (WifiOn && Multiplayer) Multiplayer->End();
     Multiplayer = std::move(backend);
+    if (WifiOn && Multiplayer) Multiplayer->Begin();
 }
 
 }

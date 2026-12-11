@@ -15,6 +15,8 @@
 #include <jni.h>
 
 #include <cerrno>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,7 @@
 
 #include "EmulatorCore.h"
 #include "PlatformPaths.h"
+#include "RelayBackend.h"
 
 using namespace ndsemu;
 
@@ -66,6 +69,42 @@ bool ReadFd(int fd, std::vector<u8>& out)
     }
     close(fd);
     return true;
+}
+
+// Online play: a RelayBackend whose outgoing messages go to a Kotlin object
+// (NativeRelay.onNativeSend), which writes them to the WebSocket.
+struct RelayHandle
+{
+    struct Sink
+    {
+        std::mutex Lock;
+        JavaVM* VM = nullptr;
+        jobject Object = nullptr; // global ref, null once destroyed
+        jmethodID Method = nullptr;
+    };
+    std::shared_ptr<Sink> Out = std::make_shared<Sink>();
+    std::shared_ptr<RelayBackend> Backend;
+};
+
+RelayHandle* RelayFromHandle(jlong handle)
+{
+    return reinterpret_cast<RelayHandle*>(handle);
+}
+
+void SendToSink(RelayHandle::Sink& sink, const u8* data, size_t len)
+{
+    std::lock_guard<std::mutex> guard(sink.Lock);
+    if (!sink.Object) return;
+    JNIEnv* env = nullptr;
+    // Called from the emulation thread or the network thread: both are Java
+    // threads, already attached to the VM.
+    if (sink.VM->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) return;
+    jbyteArray array = env->NewByteArray((jsize)len);
+    if (!array) return;
+    env->SetByteArrayRegion(array, 0, (jsize)len, reinterpret_cast<const jbyte*>(data));
+    env->CallVoidMethod(sink.Object, sink.Method, array);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(array);
 }
 }
 
@@ -184,6 +223,67 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeLoadState)(JNIEnv* env, jobject, jlong ha
     std::string error;
     if (FromHandle(handle)->LoadState(ToString(env, path), error)) return nullptr;
     return env->NewStringUTF(error.c_str());
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeAttachRelay)(JNIEnv*, jobject, jlong handle, jlong relay)
+{
+    auto* r = RelayFromHandle(relay);
+    FromHandle(handle)->SetMultiplayerBackend(r ? r->Backend : nullptr);
+}
+
+#define RELAY_FN(name) Java_io_github_borisdavid_ndsemu_net_NativeRelay_##name
+
+JNIEXPORT jlong JNICALL RELAY_FN(nativeCreate)(JNIEnv* env, jobject self)
+{
+    auto* r = new RelayHandle();
+    env->GetJavaVM(&r->Out->VM);
+    r->Out->Object = env->NewGlobalRef(self);
+    jclass cls = env->GetObjectClass(self);
+    r->Out->Method = env->GetMethodID(cls, "onNativeSend", "([B)V");
+    env->DeleteLocalRef(cls);
+    std::shared_ptr<RelayHandle::Sink> sink = r->Out;
+    r->Backend = std::make_shared<RelayBackend>([sink](const u8* data, size_t len) {
+        SendToSink(*sink, data, len);
+    });
+    return reinterpret_cast<jlong>(r);
+}
+
+JNIEXPORT void JNICALL RELAY_FN(nativeDestroy)(JNIEnv* env, jobject, jlong handle)
+{
+    auto* r = RelayFromHandle(handle);
+    {
+        std::lock_guard<std::mutex> guard(r->Out->Lock);
+        env->DeleteGlobalRef(r->Out->Object);
+        r->Out->Object = nullptr;
+    }
+    // The backend may still be referenced by an emulator until it is
+    // detached; it then simply stops sending.
+    r->Backend->SetLocalId(-1);
+    delete r;
+}
+
+JNIEXPORT void JNICALL RELAY_FN(nativeSetLocalId)(JNIEnv*, jobject, jlong handle, jint id)
+{
+    RelayFromHandle(handle)->Backend->SetLocalId(id);
+}
+
+JNIEXPORT void JNICALL RELAY_FN(nativeSetTimeout)(JNIEnv*, jobject, jlong handle, jint ms)
+{
+    RelayFromHandle(handle)->Backend->SetTimeoutMs(ms);
+}
+
+JNIEXPORT jint JNICALL RELAY_FN(nativeConnectedMask)(JNIEnv*, jobject, jlong handle)
+{
+    return RelayFromHandle(handle)->Backend->GetConnectedMask();
+}
+
+JNIEXPORT void JNICALL RELAY_FN(nativeReceive)(JNIEnv* env, jobject, jlong handle, jbyteArray data)
+{
+    jsize len = env->GetArrayLength(data);
+    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+    if (!bytes) return;
+    RelayFromHandle(handle)->Backend->OnMessage(reinterpret_cast<const u8*>(bytes), (size_t)len);
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
 }
 
 }

@@ -4,6 +4,8 @@
  */
 package io.github.borisdavid.ndsemu.core
 
+import io.github.borisdavid.ndsemu.net.NativeRelay
+
 /**
  * Thin Kotlin handle on the native emulator (melonDS + EmulatorCore).
  * Every method except [create] must be called from the emulation thread.
@@ -52,6 +54,9 @@ class NativeCore private constructor() {
     fun saveState(path: String): String? = nativeSaveState(handle, path)
     fun loadState(path: String): String? = nativeLoadState(handle, path)
 
+    /** Plugs online play into the emulated DS wireless; null unplugs it. */
+    fun attachRelay(relay: NativeRelay?) = nativeAttachRelay(handle, relay?.handle ?: 0L)
+
     fun destroy() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -76,4 +81,5 @@ class NativeCore private constructor() {
     private external fun nativeFlushSave(handle: Long)
     private external fun nativeSaveState(handle: Long, path: String): String?
     private external fun nativeLoadState(handle: Long, path: String): String?
+    private external fun nativeAttachRelay(handle: Long, relay: Long)
 }

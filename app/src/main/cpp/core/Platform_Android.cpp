@@ -374,11 +374,13 @@ void WriteDateTime(int year, int month, int day, int hour, int minute, int secon
 
 void MP_Begin(void* userdata)
 {
+    if (auto* core = Core(userdata)) core->SetWifiPower(true);
     if (auto* mp = MP(userdata)) mp->Begin();
 }
 
 void MP_End(void* userdata)
 {
+    if (auto* core = Core(userdata)) core->SetWifiPower(false);
     if (auto* mp = MP(userdata)) mp->End();
 }
 

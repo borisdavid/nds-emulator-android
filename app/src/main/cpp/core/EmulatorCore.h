@@ -104,8 +104,12 @@ public:
     bool SaveState(const std::string& path, std::string& error);
     bool LoadState(const std::string& path, std::string& error);
 
+    // Plugs in (or, with nullptr, removes) the transport for the emulated DS
+    // wireless. Can be done while a game runs: if the game already has its
+    // wireless on, the new backend is told so.
     void SetMultiplayerBackend(std::shared_ptr<MultiplayerBackend> backend);
     MultiplayerBackend* GetMultiplayerBackend() const { return Multiplayer.get(); }
+    void SetWifiPower(bool on) { WifiOn = on; }
 
     // Called by the Platform layer.
     void OnSaveWritten(const u8* data, u32 len);
@@ -115,6 +119,7 @@ private:
     CoreConfig Config;
     std::unique_ptr<melonDS::NDS> NDS;
     std::shared_ptr<MultiplayerBackend> Multiplayer;
+    bool WifiOn = false;
 
     std::string RomName;
     std::string SavePath;
