@@ -87,7 +87,7 @@ class LocalSession private constructor(
         val h = try {
             LanHost(name, game, deliver = { relay.receive(it) }, listener = lanListener)
         } catch (e: Exception) {
-            fail("Impossible d'ouvrir la partie locale : ${e.message}")
+            fail("Impossible d'ouvrir la partie locale : $e")
             return
         }
         host = h
@@ -110,7 +110,7 @@ class LocalSession private constructor(
                 listener = lanListener,
             )
         } catch (e: Exception) {
-            fail("Impossible de rejoindre la partie : ${e.message}")
+            fail("Impossible de rejoindre la partie : $e")
             return
         }
         client = c

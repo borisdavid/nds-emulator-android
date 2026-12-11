@@ -175,6 +175,8 @@ private fun control(type: Int) = Writer().byte(type).byte(Lan.MAGIC)
 private fun isControl(data: ByteArray, len: Int) = len >= 2 && (data[0].toInt() and 0xFF) >= 0x10 &&
     (data[1].toInt() and 0xFF) == Lan.MAGIC
 
+private fun offMainThread(block: () -> Unit) = Thread(block, "lan-close").apply { isDaemon = true }.start()
+
 private fun openSocket(port: Int): DatagramSocket {
     val s = DatagramSocket(null)
     s.reuseAddress = true
@@ -258,13 +260,16 @@ class LanHost(
     fun close() {
         if (!running) return
         running = false
-        synchronized(lock) {
-            val bye = control(Lan.BYE).bytes()
-            repeat(2) { sendToPeers(bye, except = -1) }
-            peers.clear()
+        // Android forbids network calls on the main thread.
+        offMainThread {
+            synchronized(lock) {
+                val bye = control(Lan.BYE).bytes()
+                repeat(2) { sendToPeers(bye, except = -1) }
+                peers.clear()
+            }
+            socket.close()
+            discovery?.close()
         }
-        socket.close()
-        discovery?.close()
     }
 
     // Must hold lock. [msg] is a frame whose byte 1 is the target; it becomes the sender.
@@ -494,7 +499,6 @@ class LanClient(
 
     init {
         socket.soTimeout = Lan.TICK_MS.toInt()
-        socket.connect(hostAddress) // only the host's datagrams get in
     }
 
     fun start() = Thread(::loop, "lan-client").apply { isDaemon = true }.start()
@@ -512,9 +516,12 @@ class LanClient(
     fun close() {
         if (!running) return
         running = false
-        val bye = control(Lan.BYE).bytes()
-        repeat(2) { send(bye) }
-        socket.close()
+        // Android forbids network calls on the main thread.
+        offMainThread {
+            val bye = control(Lan.BYE).bytes()
+            repeat(2) { send(bye) }
+            socket.close()
+        }
     }
 
     private fun send(msg: ByteArray) {
@@ -532,6 +539,12 @@ class LanClient(
     }
 
     private fun loop() {
+        try {
+            socket.connect(hostAddress) // only the host's datagrams get in
+        } catch (e: Exception) {
+            fail("Impossible de joindre l'autre téléphone ($e).")
+            return
+        }
         val buf = ByteArray(4096)
         val start = System.currentTimeMillis()
         var lastHeard = start
