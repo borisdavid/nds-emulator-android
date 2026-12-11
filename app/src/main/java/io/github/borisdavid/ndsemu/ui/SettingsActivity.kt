@@ -8,7 +8,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -21,11 +23,27 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
+import io.github.borisdavid.ndsemu.core.SaveBackup
+import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.Settings
 
 /** All the app's settings, on one scrolling page. Changes are saved immediately. */
 class SettingsActivity : Activity() {
+
+    companion object {
+        /** Set when opened from a running game: importing saves is then not offered. */
+        const val EXTRA_FROM_GAME = "from_game"
+
+        private const val REQUEST_SAVE_FOLDER = 1
+        private const val REQUEST_EXPORT = 2
+        private const val REQUEST_IMPORT = 3
+        private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    }
+
+    private lateinit var saveFolder: SaveFolder
+    private var saveFolderRow: TwoLineRow? = null
 
     private lateinit var settings: Settings
     private lateinit var list: LinearLayout
@@ -41,6 +59,8 @@ class SettingsActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(list) })
 
         title(getString(R.string.settings))
+        saveFolder = SaveFolder(this)
+        savesSection()
 
         section(R.string.settings_screens)
         choice(R.string.settings_layout_portrait, LayoutMode.entries.map { it.label },
@@ -111,6 +131,146 @@ class SettingsActivity : Activity() {
             })
         })
         note(R.string.settings_restart_note)
+    }
+
+    // ---- Saves ----
+
+    private fun savesSection() {
+        section(R.string.settings_saves)
+        val row = TwoLineRow(getString(R.string.saves_folder))
+        saveFolderRow = row
+        updateSaveFolderRow()
+        row.view.setOnClickListener {
+            val options = mutableListOf(getString(R.string.saves_folder_choose))
+            if (settings.saveFolder != null) options += getString(R.string.saves_folder_use_games)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.saves_folder)
+                .setItems(options.toTypedArray()) { _, which ->
+                    if (which == 0) {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                            .addFlags(TREE_FLAGS or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_SAVE_FOLDER)
+                    } else {
+                        settings.saveFolder?.takeIf { it != settings.romFolder }?.let(::release)
+                        settings.saveFolder = null
+                        updateSaveFolderRow()
+                        syncNow()
+                    }
+                }
+                .show()
+        }
+        list.addView(row.view)
+
+        list.addView(Button(this).apply {
+            text = getString(R.string.saves_export)
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, SaveBackup.defaultFileName())
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQUEST_EXPORT)
+            }
+        })
+        val fromGame = intent.getBooleanExtra(EXTRA_FROM_GAME, false)
+        list.addView(Button(this).apply {
+            text = getString(R.string.saves_import)
+            isEnabled = !fromGame
+            setOnClickListener {
+                AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle(R.string.saves_import)
+                    .setMessage(R.string.saves_import_confirm)
+                    .setPositiveButton(R.string.saves_import_go) { _, _ ->
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            // Some file managers don't tag .zip files: accept anything.
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_IMPORT)
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        })
+        note(if (fromGame) R.string.saves_note_in_game else R.string.saves_note)
+    }
+
+    private fun updateSaveFolderRow() {
+        val row = saveFolderRow ?: return
+        row.value.text = when (saveFolder.kind) {
+            SaveFolder.Kind.CHOSEN -> getString(R.string.saves_folder_chosen, folderName(settings.saveFolder))
+            SaveFolder.Kind.IN_GAME_FOLDER -> getString(R.string.saves_folder_in_games, SaveFolder.DEFAULT_NAME)
+            SaveFolder.Kind.NONE -> getString(R.string.saves_folder_none)
+        }
+    }
+
+    private fun folderName(tree: Uri?): String {
+        tree ?: return ""
+        // "primary:Jeux/DS" -> "Jeux/DS"
+        return DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { "/" }
+    }
+
+    private fun release(old: Uri) {
+        try {
+            contentResolver.releasePersistableUriPermission(old, TREE_FLAGS)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Runs [work] away from the screen, then shows its message. */
+    private fun background(work: () -> String) {
+        Thread({
+            val message = try {
+                work()
+            } catch (e: Exception) {
+                getString(R.string.saves_error, e.message ?: e.toString())
+            }
+            runOnUiThread {
+                updateSaveFolderRow()
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }, "Saves").start()
+    }
+
+    private fun syncNow() = background {
+        val n = saveFolder.syncAll()
+        if (n < 0) getString(R.string.saves_sync_failed) else getString(R.string.saves_synced, n)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_SAVE_FOLDER -> {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, TREE_FLAGS)
+                } catch (_: SecurityException) {
+                    Toast.makeText(this, R.string.saves_folder_no_write, Toast.LENGTH_LONG).show()
+                    return
+                }
+                settings.saveFolder?.takeIf { it != uri && it != settings.romFolder }?.let(::release)
+                settings.saveFolder = uri
+                updateSaveFolderRow()
+                syncNow()
+            }
+            REQUEST_EXPORT -> background {
+                // Pick up anything newer from the save folder first.
+                saveFolder.syncAll()
+                getString(R.string.saves_exported, SaveBackup.export(this, uri))
+            }
+            REQUEST_IMPORT -> background {
+                val n = SaveBackup.import(this, uri)
+                saveFolder.syncAll()
+                if (n == 0) getString(R.string.saves_import_empty) else getString(R.string.saves_imported, n)
+            }
+        }
     }
 
     private fun title(text: String) = list.addView(TextView(this).apply {

@@ -17,8 +17,8 @@ class SaveStates(context: Context, romName: String) {
         const val SLOTS = 5
     }
 
-    private val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "states").apply { mkdirs() }
-    private val base = romName.substringBeforeLast('.')
+    private val dir = SaveFiles.statesDir(context)
+    private val base = SaveFiles.baseName(romName)
 
     fun slotFile(slot: Int) = File(dir, "$base.ml$slot")
 

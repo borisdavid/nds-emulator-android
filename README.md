@@ -14,6 +14,10 @@ Depuis la version 0.2.0, l'APK est toujours signé avec la même clé : les nouv
 
 Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.ndsemu/files/saves/`, les sauvegardes d'état dans `.../files/states/` (au format melonDS : `jeu.ml1` à `jeu.ml5`, utilisables aussi dans melonDS sur PC).
 
+**Tes sauvegardes survivent à une désinstallation** : l'appli recopie automatiquement les sauvegardes de jeu et les save states dans un dossier `Sauvegardes DS` à l'intérieur de ton dossier de jeux (ou dans un autre dossier choisi dans Réglages › Sauvegardes). Au lancement d'un jeu, la copie la plus récente est utilisée : après une réinstallation ou sur un nouveau téléphone, il suffit de choisir à nouveau le dossier. Réglages › Sauvegardes permet aussi d'exporter tout dans un seul `.zip` (pour Drive, par exemple) et de le réimporter.
+
+Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version sans rien effacer : pas besoin de désinstaller.
+
 ## Fonctions
 
 - **Bibliothèque** : tous les jeux d'un dossier, avec leur icône et leur titre, et les derniers joués en tête.
