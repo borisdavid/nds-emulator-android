@@ -1,0 +1,65 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-tests:
+    name: Native smoke test (desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build
+        run: |
+          cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --target ndsemu_smoketest
+      - name: Run (interpreter)
+        run: ./build-host/ndsemu_smoketest "$RUNNER_TEMP"
+      - name: Run (JIT)
+        run: ./build-host/ndsemu_smoketest "$RUNNER_TEMP" jit
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk ds-emulateur-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ds-emulateur-debug-apk
+          path: ds-emulateur-debug.apk
+      # Every build of main is published as the "dev" pre-release, so the
+      # APK can be downloaded straight from a phone.
+      - name: Publish dev pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete dev --cleanup-tag --yes || true
+          gh release create dev ds-emulateur-debug.apk \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Version de développement" \
+            --notes "APK de debug compilé automatiquement depuis le commit $GITHUB_SHA. Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."

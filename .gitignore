@@ -1,0 +1,15 @@
+.gradle/
+build/
+build-host/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+# Never commit games or console firmware
+*.nds
+*.sav
+*.bin

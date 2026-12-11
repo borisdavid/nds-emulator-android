@@ -1,0 +1,72 @@
+/*
+ * Copyright 2026 nds-emulator-android contributors
+ * Licensed under the GNU General Public License v3 or later; see LICENSE.
+ */
+package io.github.borisdavid.ndsemu.core
+
+/**
+ * Thin Kotlin handle on the native emulator (melonDS + EmulatorCore).
+ * Every method except [create] must be called from the emulation thread.
+ */
+class NativeCore private constructor() {
+
+    private var handle: Long = 0L
+
+    companion object {
+        const val SCREEN_WIDTH = 256
+        const val SCREEN_HEIGHT = 192
+        const val FRAMEBUFFER_PIXELS = SCREEN_WIDTH * SCREEN_HEIGHT * 2
+
+        init {
+            System.loadLibrary("ndsemu")
+        }
+
+        fun create(
+            dataDir: String,
+            useJit: Boolean,
+            sampleRate: Int,
+            macSuffix: ByteArray,
+            nickname: String,
+            language: Int,
+        ): NativeCore = NativeCore().apply {
+            handle = nativeCreate(dataDir, useJit, sampleRate, macSuffix, nickname, language)
+        }
+    }
+
+    /** Takes ownership of [fd]. Returns null on success, or an error message. */
+    fun loadRom(fd: Int, romName: String, savePath: String): String? =
+        nativeLoadRomFd(handle, fd, romName, savePath)
+
+    val isRunning: Boolean get() = handle != 0L && nativeIsRunning(handle)
+    fun reset() = nativeReset(handle)
+    fun runFrame() = nativeRunFrame(handle)
+    fun setKeys(mask: Int) = nativeSetKeys(handle, mask)
+    fun touch(x: Int, y: Int) = nativeTouch(handle, x, y)
+    fun releaseTouch() = nativeReleaseTouch(handle)
+    fun copyFramebuffer(dst: IntArray): Boolean = nativeCopyFramebuffer(handle, dst)
+    fun readAudio(dst: ShortArray): Int = nativeReadAudio(handle, dst)
+    fun flushSave() = nativeFlushSave(handle)
+
+    fun destroy() {
+        if (handle != 0L) {
+            nativeDestroy(handle)
+            handle = 0L
+        }
+    }
+
+    private external fun nativeCreate(
+        dataDir: String, useJit: Boolean, sampleRate: Int,
+        macSuffix: ByteArray, nickname: String, language: Int,
+    ): Long
+    private external fun nativeDestroy(handle: Long)
+    private external fun nativeLoadRomFd(handle: Long, fd: Int, romName: String, savePath: String): String?
+    private external fun nativeIsRunning(handle: Long): Boolean
+    private external fun nativeReset(handle: Long)
+    private external fun nativeRunFrame(handle: Long)
+    private external fun nativeSetKeys(handle: Long, mask: Int)
+    private external fun nativeTouch(handle: Long, x: Int, y: Int)
+    private external fun nativeReleaseTouch(handle: Long)
+    private external fun nativeCopyFramebuffer(handle: Long, dst: IntArray): Boolean
+    private external fun nativeReadAudio(handle: Long, dst: ShortArray): Int
+    private external fun nativeFlushSave(handle: Long)
+}

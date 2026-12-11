@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DS Émulateur</string>
+    <string name="open_rom">Ouvrir une ROM (.nds)</string>
+    <string name="resume_last">Reprendre : %1$s</string>
+    <string name="use_jit">Recompilateur JIT (plus rapide, désactiver en cas de plantage)</string>
+    <string name="intro">Choisis une ROM Nintendo DS (.nds) que tu possèdes. Aucun jeu n\'est fourni avec l\'application.</string>
+    <string name="about">Basé sur melonDS (GPLv3). Jeu en réseau : bientôt.</string>
+    <string name="error_title">Impossible de lancer le jeu</string>
+    <string name="menu_reset">Redémarrer</string>
+    <string name="menu_quit">Quitter</string>
+</resources>
