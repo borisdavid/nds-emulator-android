@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -26,6 +27,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
+import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.Settings
 import io.github.borisdavid.ndsemu.library.Game
 import io.github.borisdavid.ndsemu.library.RomLibrary
@@ -40,12 +42,18 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_OPEN_ROM = 1
         private const val REQUEST_OPEN_FOLDER = 2
+        private const val REQUEST_SAVE_FOLDER = 3
+
+        /** Access asked for folders: read the games, write the save copies. */
+        private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 
     private lateinit var settings: Settings
     private lateinit var library: RomLibrary
     private lateinit var folderButton: Button
     private lateinit var message: TextView
+    private lateinit var saveWarning: TextView
+    private lateinit var saveFolder: SaveFolder
     private val adapter = GameAdapter()
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
@@ -57,6 +65,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
         library = RomLibrary(this)
+        saveFolder = SaveFolder(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -88,6 +97,20 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(buttons)
+
+        saveWarning = TextView(this).apply {
+            text = getString(R.string.save_warning)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(0x70, 0x30, 0x10))
+                cornerRadius = pad / 2f
+            }
+            visibility = View.GONE
+            setOnClickListener { protectSaves() }
+        }
+        root.addView(saveWarning)
 
         message = TextView(this).apply {
             textSize = 15f
@@ -132,6 +155,11 @@ class MainActivity : Activity() {
         uri.authority == tree.authority && uri.toString().startsWith(tree.toString() + "/document/")
 
     private fun refresh() {
+        saveWarning.visibility = if (saveFolder.kind == SaveFolder.Kind.NONE) View.VISIBLE else View.GONE
+        // Keep the copy of the saves outside the app up to date (also brings
+        // them back after a reinstall, and moves the old ones there once).
+        worker.execute { saveFolder.syncAll() }
+
         val folder = settings.romFolder?.takeIf(::hasAccess)
         folderButton.text = getString(if (folder == null) R.string.choose_folder else R.string.change_folder)
         val recents = settings.recentGames.filter { hasAccess(it.uri) }
@@ -198,9 +226,29 @@ class MainActivity : Activity() {
 
     // ---- Pickers ----
 
-    private fun openFolderPicker() {
+    private fun openFolderPicker(request: Int = REQUEST_OPEN_FOLDER, initial: Uri? = null) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(TREE_FLAGS or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            initial?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
         @Suppress("DEPRECATION")
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_OPEN_FOLDER)
+        startActivityForResult(intent, request)
+    }
+
+    /**
+     * Saves only live in the app's folder: ask for a folder to keep a copy
+     * in. With a game folder (picked when the app could only read it), simply
+     * pick it again; otherwise any folder.
+     */
+    private fun protectSaves() {
+        val games = settings.romFolder
+        if (games != null) {
+            Toast.makeText(this, R.string.save_warning_pick_games, Toast.LENGTH_LONG).show()
+            openFolderPicker(REQUEST_OPEN_FOLDER, DocumentsContract.buildDocumentUriUsingTree(games, DocumentsContract.getTreeDocumentId(games)))
+        } else {
+            Toast.makeText(this, R.string.save_warning_pick_any, Toast.LENGTH_LONG).show()
+            openFolderPicker(REQUEST_SAVE_FOLDER)
+        }
     }
 
     private fun openRomPicker() {
@@ -220,27 +268,43 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
 
-        // Keep access after a reboot.
+        // Keep access after a reboot. Folders: also write, for the save copies.
+        val isTree = requestCode != REQUEST_OPEN_ROM
         try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            contentResolver.takePersistableUriPermission(uri, if (isTree) TREE_FLAGS else Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+            }
         }
 
         when (requestCode) {
             REQUEST_OPEN_FOLDER -> {
                 // Give back the previous folder's permission (Android limits how many we keep).
-                settings.romFolder?.takeIf { it != uri }?.let { old ->
-                    try {
-                        contentResolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: SecurityException) {
-                    }
-                }
+                settings.romFolder?.takeIf { it != uri && it != settings.saveFolder }?.let(::release)
                 settings.romFolder = uri
+                refresh()
+            }
+            REQUEST_SAVE_FOLDER -> {
+                settings.saveFolder?.takeIf { it != uri && it != settings.romFolder }?.let(::release)
+                settings.saveFolder = uri
                 refresh()
             }
             REQUEST_OPEN_ROM -> {
                 val name = displayName(uri) ?: "game.nds"
                 launch(Game(uri, name, 0, 0))
+            }
+        }
+    }
+
+    private fun release(old: Uri) {
+        try {
+            contentResolver.releasePersistableUriPermission(old, TREE_FLAGS)
+        } catch (_: SecurityException) {
+            try {
+                contentResolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
             }
         }
     }

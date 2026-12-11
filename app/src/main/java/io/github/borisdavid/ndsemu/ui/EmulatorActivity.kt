@@ -30,6 +30,8 @@ import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.EmulationThread
 import io.github.borisdavid.ndsemu.core.NativeCore
+import io.github.borisdavid.ndsemu.core.SaveFiles
+import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.SaveStates
 import io.github.borisdavid.ndsemu.core.Settings
 import io.github.borisdavid.ndsemu.input.Binding
@@ -63,6 +65,8 @@ class EmulatorActivity : Activity() {
     private lateinit var controlsView: ControlsView
     private lateinit var emulation: EmulationThread
     private lateinit var states: SaveStates
+    private lateinit var saveFolder: SaveFolder
+    private var romName = "game.nds"
     private lateinit var inputMap: InputMap
 
     private lateinit var gameTitle: String
@@ -87,7 +91,8 @@ class EmulatorActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val romUri: Uri = intent.getParcelableExtra(EXTRA_ROM_URI) ?: run { finish(); return }
-        val romName = intent.getStringExtra(EXTRA_ROM_NAME) ?: "game.nds"
+        romName = intent.getStringExtra(EXTRA_ROM_NAME) ?: "game.nds"
+        saveFolder = SaveFolder(this)
         settings = Settings(this)
         states = SaveStates(this, romName)
         gameTitle = romName.substringBeforeLast('.')
@@ -143,8 +148,10 @@ class EmulatorActivity : Activity() {
             showError("Impossible d'ouvrir le fichier. Choisis-le à nouveau depuis l'écran d'accueil.")
             return
         }
-        val savePath = File(saveDirectory(), romName.substringBeforeLast('.') + ".sav").absolutePath
+        val savePath = File(SaveFiles.savesDir(this), SaveFiles.baseName(romName) + ".sav").absolutePath
         emulation.post { core ->
+            // Bring in a newer copy from the save folder (another phone, a reinstall...).
+            saveFolder.syncGame(romName)
             val error = core.loadRom(fd, romName, savePath)
             runOnUiThread {
                 if (error != null) {
@@ -156,13 +163,6 @@ class EmulatorActivity : Activity() {
             }
         }
         emulation.start()
-    }
-
-    /** Saves go to Android/data/<app>/files/saves so they can be backed up by hand. */
-    private fun saveDirectory(): File {
-        val dir = File(getExternalFilesDir(null) ?: filesDir, "saves")
-        dir.mkdirs()
-        return dir
     }
 
     // ---- Settings and screen layout ----
@@ -250,7 +250,12 @@ class EmulatorActivity : Activity() {
         // to resume exactly here next time.
         if (::emulation.isInitialized && romLoaded) {
             val path = states.autoFile.absolutePath
-            emulation.post { it.saveState(path) }
+            emulation.post {
+                it.saveState(path)
+                it.flushSave()
+                // Copy this game's saves out of the app folder, safe from an uninstall.
+                saveFolder.syncGame(romName)
+            }
         }
         super.onStop()
     }
@@ -259,6 +264,8 @@ class EmulatorActivity : Activity() {
         if (::emulation.isInitialized) {
             leaveNet()
             emulation.stopAndJoin()
+            // The save file is written one last time when the emulator stops.
+            if (romLoaded) Thread({ saveFolder.syncGame(romName) }, "SaveFolder").start()
         }
         super.onDestroy()
     }
@@ -350,7 +357,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_online to ::showOnline,
             R.string.menu_layout to ::showLayoutChoice,
             R.string.menu_swap to ::swapScreens,
-            R.string.menu_settings to { startActivity(Intent(this, SettingsActivity::class.java)) },
+            R.string.menu_settings to { startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_FROM_GAME, true)) },
             R.string.menu_reset to { emulation.post { it.reset() } },
             R.string.menu_quit to ::finish,
         )
@@ -408,7 +415,7 @@ class EmulatorActivity : Activity() {
                 setTitle(R.string.online_title)
                 setMessage(R.string.online_no_server)
                 setPositiveButton(R.string.online_open_settings) { _, _ ->
-                    choose { startActivity(Intent(this@EmulatorActivity, SettingsActivity::class.java)) }
+                    choose { startActivity(Intent(this@EmulatorActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_FROM_GAME, true)) }
                 }
                 setNegativeButton(R.string.online_close, null)
             }

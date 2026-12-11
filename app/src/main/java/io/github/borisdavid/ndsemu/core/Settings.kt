@@ -124,6 +124,14 @@ class Settings(context: Context) {
         get() = prefs.getString("rom_folder", null)?.let(Uri::parse)
         set(value) = prefs.edit().putString("rom_folder", value?.toString()).apply()
 
+    /**
+     * Folder chosen in the settings for the copy of the saves (see SaveFolder).
+     * Null: a "Sauvegardes DS" folder inside [romFolder].
+     */
+    var saveFolder: Uri?
+        get() = prefs.getString("save_folder", null)?.let(Uri::parse)
+        set(value) = prefs.edit().putString("save_folder", value?.toString()).apply()
+
     data class RecentGame(val uri: Uri, val name: String, val playedAt: Long)
 
     /** Most recently played games, newest first. */

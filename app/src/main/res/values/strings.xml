@@ -127,4 +127,28 @@
     <string name="gamepad_none">aucun</string>
     <string name="gamepad_clear">Effacer</string>
     <string name="gamepad_reset">Revenir aux réglages par défaut</string>
+    <!-- Saves: copy outside the app, export / import -->
+    <string name="save_warning">⚠ Tes sauvegardes ne sont que dans l\'appli : elles seraient perdues en la désinstallant. Touche ici pour les mettre à l\'abri.</string>
+    <string name="save_warning_pick_games">Choisis à nouveau ton dossier de jeux et autorise l\'accès : les sauvegardes seront copiées dans « Sauvegardes DS ».</string>
+    <string name="save_warning_pick_any">Choisis un dossier (par exemple Documents) où garder une copie des sauvegardes.</string>
+    <string name="settings_saves">Sauvegardes</string>
+    <string name="saves_folder">Copie de sécurité des sauvegardes</string>
+    <string name="saves_folder_choose">Choisir un autre dossier…</string>
+    <string name="saves_folder_use_games">Utiliser le dossier de jeux</string>
+    <string name="saves_folder_chosen">Dans le dossier « %1$s »</string>
+    <string name="saves_folder_in_games">Dans ton dossier de jeux, sous « %1$s »</string>
+    <string name="saves_folder_none">Aucune : choisis un dossier de jeux ou un autre dossier</string>
+    <string name="saves_folder_no_write">Ce dossier ne permet pas d\'écrire. Choisis-en un autre.</string>
+    <string name="saves_export">Exporter tout (.zip)</string>
+    <string name="saves_import">Importer une sauvegarde (.zip)</string>
+    <string name="saves_import_confirm">Les sauvegardes et save states du fichier remplaceront ceux qui ont le même nom sur ce téléphone.</string>
+    <string name="saves_import_go">Choisir le fichier</string>
+    <string name="saves_note">Les sauvegardes de jeu et les save states sont recopiés automatiquement dans le dossier ci-dessus : ils survivent à une désinstallation. Le .zip sert à les envoyer sur Drive ou vers un autre téléphone.</string>
+    <string name="saves_note_in_game">Pour importer un .zip, quitte d\'abord le jeu et ouvre les réglages depuis l\'écran d\'accueil.</string>
+    <string name="saves_exported">%1$d fichiers exportés</string>
+    <string name="saves_imported">%1$d fichiers importés</string>
+    <string name="saves_import_empty">Aucune sauvegarde trouvée dans ce fichier</string>
+    <string name="saves_synced">Copie à jour (%1$d fichiers copiés)</string>
+    <string name="saves_sync_failed">Impossible d\'écrire dans le dossier de sauvegarde</string>
+    <string name="saves_error">Erreur : %1$s</string>
 </resources>
