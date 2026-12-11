@@ -13,7 +13,7 @@
     <string name="library_recent">Joué récemment</string>
     <string name="library_all">Tous les jeux</string>
     <string name="cannot_open">Impossible d\'ouvrir ce jeu. Il a peut-être été déplacé.</string>
-    <string name="about">Basé sur melonDS (GPLv3). Jeu en réseau : bientôt.</string>
+    <string name="about">Basé sur melonDS (GPLv3). Jeu en ligne : menu du jeu, « Jeu en ligne ».</string>
 
     <!-- Game -->
     <string name="error_title">Impossible de lancer le jeu</string>
@@ -22,6 +22,7 @@
     <string name="menu_load_state">Charger un état…</string>
     <string name="menu_layout">Disposition des écrans…</string>
     <string name="menu_swap">Inverser les écrans</string>
+    <string name="menu_online">Jeu en ligne…</string>
     <string name="menu_settings">Réglages…</string>
     <string name="menu_reset">Redémarrer le jeu</string>
     <string name="menu_quit">Quitter</string>
@@ -38,11 +39,42 @@
     <string name="resume_yes">Reprendre</string>
     <string name="resume_no">Démarrer normalement</string>
 
+    <!-- Online play -->
+    <string name="online_title">Jeu en ligne</string>
+    <string name="online_intro">Jouez à plusieurs par internet comme si vos consoles étaient côte à côte (échanges, combats, courses…). Chacun lance le même jeu, l\'un crée un salon et donne le code aux autres.</string>
+    <string name="online_create">Créer un salon</string>
+    <string name="online_join">Rejoindre avec un code</string>
+    <string name="online_join_title">Code du salon</string>
+    <string name="online_join_button">Rejoindre</string>
+    <string name="online_bad_code">Le code doit faire de 4 à 8 lettres ou chiffres.</string>
+    <string name="online_connecting">Connexion au salon %1$s…</string>
+    <string name="online_room">Salon %1$s</string>
+    <string name="online_players">Joueurs dans le salon :</string>
+    <string name="online_you">(toi)</string>
+    <string name="online_wireless_on">communication DS active</string>
+    <string name="online_other_game">autre jeu : %1$s</string>
+    <string name="online_waiting">En attente des autres joueurs. Donne-leur le code %1$s.</string>
+    <string name="online_howto">Ensuite, dans le jeu, utilisez le mode « sans fil DS » / « jeu à plusieurs » habituel, comme avec de vraies consoles. Évitez de mettre le jeu en pause pendant une partie à plusieurs : les autres attendent.</string>
+    <string name="online_share">Partager le code</string>
+    <string name="online_share_text">Rejoins-moi sur DS Émulateur : menu du jeu → Jeu en ligne → Rejoindre avec un code → %1$s</string>
+    <string name="online_leave">Quitter le salon</string>
+    <string name="online_close">Fermer</string>
+    <string name="online_left">Tu as quitté le salon.</string>
+    <string name="online_joined">%1$s a rejoint le salon</string>
+    <string name="online_player_left">%1$s a quitté le salon</string>
+    <string name="online_no_server">Il faut d\'abord indiquer l\'adresse du serveur de jeu en ligne dans les réglages (la même pour tous les joueurs).</string>
+    <string name="online_open_settings">Ouvrir les réglages</string>
+    <string name="online_lost">Jeu en ligne arrêté</string>
+
     <!-- Settings -->
     <string name="settings_screens">Écrans</string>
     <string name="settings_controls">Boutons à l\'écran</string>
     <string name="settings_gamepad">Manette</string>
     <string name="settings_emulation">Émulation</string>
+    <string name="settings_online">Jeu en ligne</string>
+    <string name="settings_server">Adresse du serveur de jeu en ligne</string>
+    <string name="settings_net_timeout">Attente maximale des autres consoles</string>
+    <string name="settings_online_note">Tous les joueurs doivent utiliser le même serveur. Si la partie à plusieurs se coupe souvent, choisis une attente plus longue.</string>
     <string name="settings_layout_portrait">Disposition en portrait</string>
     <string name="settings_layout_landscape">Disposition en paysage</string>
     <string name="settings_swap">Inverser les deux écrans</string>

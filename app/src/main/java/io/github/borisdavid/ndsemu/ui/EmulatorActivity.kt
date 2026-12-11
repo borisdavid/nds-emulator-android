@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputFilter
+import android.text.InputType
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -18,6 +20,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
@@ -29,6 +32,7 @@ import io.github.borisdavid.ndsemu.input.Binding
 import io.github.borisdavid.ndsemu.input.DsKey
 import io.github.borisdavid.ndsemu.input.Hotkey
 import io.github.borisdavid.ndsemu.input.InputMap
+import io.github.borisdavid.ndsemu.net.OnlineSession
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -49,6 +53,9 @@ class EmulatorActivity : Activity() {
     private lateinit var emulation: EmulationThread
     private lateinit var states: SaveStates
     private lateinit var inputMap: InputMap
+
+    private lateinit var gameTitle: String
+    private var online: OnlineSession? = null
 
     private var viewWidth = 0
     private var viewHeight = 0
@@ -72,6 +79,7 @@ class EmulatorActivity : Activity() {
         val romName = intent.getStringExtra(EXTRA_ROM_NAME) ?: "game.nds"
         settings = Settings(this)
         states = SaveStates(this, romName)
+        gameTitle = romName.substringBeforeLast('.')
 
         screenView = ScreenView(this)
         emulation = EmulationThread(
@@ -160,6 +168,7 @@ class EmulatorActivity : Activity() {
             2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+        online?.setTimeoutMs(settings.netTimeoutMs)
         updateSpeed()
         applyLayout()
     }
@@ -189,6 +198,7 @@ class EmulatorActivity : Activity() {
         val parts = mutableListOf<String>()
         if (settings.showFps && lastFps > 0) parts += "$lastFps i/s"
         if (speed != 1) parts += if (speed == 0) "» max" else "» ×$speed"
+        online?.let { parts += "En ligne ${it.code} · ${it.players.size.coerceAtLeast(1)} j." }
         controlsView.statusText = parts.takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
 
@@ -235,7 +245,10 @@ class EmulatorActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (::emulation.isInitialized) emulation.stopAndJoin()
+        if (::emulation.isInitialized) {
+            leaveOnline()
+            emulation.stopAndJoin()
+        }
         super.onDestroy()
     }
 
@@ -322,6 +335,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_resume to {},
             R.string.menu_save_state to { showStateSlots(save = true) },
             R.string.menu_load_state to { showStateSlots(save = false) },
+            R.string.menu_online to ::showOnline,
             R.string.menu_layout to ::showLayoutChoice,
             R.string.menu_swap to ::swapScreens,
             R.string.menu_settings to { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -354,6 +368,165 @@ class EmulatorActivity : Activity() {
             }
             .setOnDismissListener { resumeAfterDialog() }
             .show()
+    }
+
+    // ---- Online play ----
+
+    /** Shows a dialog while the game is paused; [then] runs once it is closed and the game resumed. */
+    private fun dialog(build: AlertDialog.Builder.(choose: (() -> Unit) -> Unit) -> Unit) {
+        pauseForDialog()
+        var next: (() -> Unit)? = null
+        AlertDialog.Builder(this)
+            .apply { build { next = it } }
+            .setOnDismissListener {
+                resumeAfterDialog()
+                next?.invoke()
+            }
+            .show()
+    }
+
+    private fun showOnline() {
+        online?.let { showRoom(it); return }
+        if (settings.serverUrl.isBlank()) {
+            dialog { choose ->
+                setTitle(R.string.online_title)
+                setMessage(R.string.online_no_server)
+                setPositiveButton(R.string.online_open_settings) { _, _ ->
+                    choose { startActivity(Intent(this@EmulatorActivity, SettingsActivity::class.java)) }
+                }
+                setNegativeButton(R.string.online_close, null)
+            }
+            return
+        }
+        dialog { choose ->
+            setTitle(R.string.online_title)
+            setMessage(R.string.online_intro)
+            setPositiveButton(R.string.online_create) { _, _ -> choose { joinRoom(OnlineSession.newRoomCode(), create = true) } }
+            setNeutralButton(R.string.online_join) { _, _ -> choose(::askRoomCode) }
+            setNegativeButton(R.string.online_close, null)
+        }
+    }
+
+    private fun askRoomCode() {
+        val input = EditText(this).apply {
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(10))
+            hint = "ABCDE"
+        }
+        val frame = FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        dialog { choose ->
+            setTitle(R.string.online_join_title)
+            setView(frame)
+            setPositiveButton(R.string.online_join_button) { _, _ ->
+                val code = OnlineSession.normalizeCode(input.text.toString())
+                choose { if (code == null) toast(getString(R.string.online_bad_code)) else joinRoom(code, create = false) }
+            }
+            setNegativeButton(android.R.string.cancel, null)
+        }
+    }
+
+    private fun joinRoom(code: String, create: Boolean) {
+        leaveOnline()
+        var shown = false
+        val session = OnlineSession(
+            serverUrl = settings.serverUrl,
+            code = code,
+            create = create,
+            nickname = settings.nickname,
+            game = gameTitle,
+            timeoutMs = settings.netTimeoutMs,
+            listener = object : OnlineSession.Listener {
+                private var known = emptyList<OnlineSession.Player>()
+
+                override fun onPlayers(session: OnlineSession, players: List<OnlineSession.Player>) {
+                    if (session !== online) return
+                    if (!shown) {
+                        // In the room: show the code to share and who is there.
+                        shown = true
+                        if (!isFinishing) showRoom(session)
+                    } else {
+                        players.filter { p -> known.none { it.id == p.id } }
+                            .forEach { toast(getString(R.string.online_joined, it.name)) }
+                        known.filter { p -> players.none { it.id == p.id } }
+                            .forEach { toast(getString(R.string.online_player_left, it.name)) }
+                    }
+                    known = players
+                    updateStatus()
+                }
+
+                override fun onClosed(session: OnlineSession, reason: String) {
+                    if (session !== online) return
+                    leaveOnline()
+                    if (!isFinishing) {
+                        dialog {
+                            setTitle(R.string.online_lost)
+                            setMessage(reason)
+                            setPositiveButton(android.R.string.ok, null)
+                        }
+                    }
+                }
+            },
+        )
+        online = session
+        emulation.post { it.attachRelay(session.relay) }
+        toast(getString(R.string.online_connecting, code))
+        updateStatus()
+    }
+
+    private fun leaveOnline() {
+        val session = online ?: return
+        online = null
+        session.close()
+        // Unplug from the emulator before freeing the native side.
+        emulation.post { core ->
+            core.attachRelay(null)
+            session.relay.destroy()
+        }
+        updateStatus()
+    }
+
+    private fun showRoom(session: OnlineSession) {
+        val text = StringBuilder()
+        val players = session.players
+        val wireless = session.relay.connectedMask
+        text.append(getString(R.string.online_players)).append('\n')
+        for (p in players) {
+            text.append("• ").append(p.name)
+            if (p.id == session.myId) text.append(' ').append(getString(R.string.online_you))
+            if (wireless and (1 shl p.id) != 0) text.append(" — ").append(getString(R.string.online_wireless_on))
+            if (p.game.isNotEmpty() && p.game != gameTitle) {
+                text.append(" — ").append(getString(R.string.online_other_game, p.game))
+            }
+            text.append('\n')
+        }
+        if (players.size < 2) text.append('\n').append(getString(R.string.online_waiting, session.code)).append('\n')
+        text.append('\n').append(getString(R.string.online_howto))
+
+        dialog { choose ->
+            setTitle(getString(R.string.online_room, session.code))
+            setMessage(text)
+            setPositiveButton(R.string.online_close, null)
+            setNeutralButton(R.string.online_share) { _, _ ->
+                choose {
+                    val share = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, getString(R.string.online_share_text, session.code))
+                    startActivity(Intent.createChooser(share, getString(R.string.online_share)))
+                }
+            }
+            setNegativeButton(R.string.online_leave) { _, _ ->
+                choose {
+                    leaveOnline()
+                    toast(getString(R.string.online_left))
+                }
+            }
+        }
     }
 
     private fun showError(message: String) {

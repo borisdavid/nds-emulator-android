@@ -1,0 +1,17 @@
+{
+  "name": "ds-emulateur-relais",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Relay server for the online play of the DS emulator app",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/relay-test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0",
+    "ws": "^8.18.0"
+  }
+}

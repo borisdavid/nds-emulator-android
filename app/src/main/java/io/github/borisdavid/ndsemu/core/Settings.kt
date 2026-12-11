@@ -14,6 +14,11 @@ import java.security.SecureRandom
 
 /** App preferences. */
 class Settings(context: Context) {
+    companion object {
+        /** Relay server used when none is set in the settings. */
+        const val DEFAULT_SERVER = ""
+    }
+
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private fun bool(key: String, default: Boolean) = prefs.getBoolean(key, default)
@@ -40,6 +45,21 @@ class Settings(context: Context) {
     var nickname: String
         get() = prefs.getString("nickname", "Joueur") ?: "Joueur"
         set(value) = prefs.edit().putString("nickname", value).apply()
+
+    // ---- Online play ----
+
+    /** Address of the relay server (see server/README.md). Both players must use the same one. */
+    var serverUrl: String
+        get() = prefs.getString("server_url", null) ?: DEFAULT_SERVER
+        set(value) = prefs.edit().putString("server_url", value.trim()).apply()
+
+    /**
+     * How long (ms) a console waits for the others before giving up on a
+     * message. Must cover the network round trip through the server.
+     */
+    var netTimeoutMs: Int
+        get() = int("net_timeout", 120)
+        set(value) = putInt("net_timeout", value)
 
     // ---- Screens ----
 

@@ -23,11 +23,34 @@ jobs:
       - name: Build
         run: |
           cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-host --target ndsemu_smoketest
+          cmake --build build-host --target ndsemu_smoketest ndsemu_relaytest
       - name: Run (interpreter)
         run: ./build-host/ndsemu_smoketest "$RUNNER_TEMP"
       - name: Run (JIT)
         run: ./build-host/ndsemu_smoketest "$RUNNER_TEMP" jit
+      - name: Online play backend test
+        run: ./build-host/ndsemu_relaytest
+
+  server:
+    name: Relay server (local Workers runtime)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Start the server locally
+        run: |
+          npx wrangler dev --port 8787 > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8787/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/wrangler.log"; exit 1
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - run: npm test
 
   android:
     name: Android APK

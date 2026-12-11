@@ -1,0 +1,14 @@
+// Cloudflare Workers configuration of the online play relay.
+// Deploy: see README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ds-emulateur-relais",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // The free plan only offers SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": false }
+}

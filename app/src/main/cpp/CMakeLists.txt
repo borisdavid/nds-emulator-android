@@ -23,7 +23,8 @@ add_subdirectory("${MELONDS_DIR}" melonDS EXCLUDE_FROM_ALL)
 
 add_library(ndsemu_core STATIC
     core/EmulatorCore.cpp
-    core/Platform_Android.cpp)
+    core/Platform_Android.cpp
+    core/RelayBackend.cpp)
 set_target_properties(ndsemu_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ndsemu_core PUBLIC core)
 target_link_libraries(ndsemu_core PUBLIC core)
@@ -44,4 +45,6 @@ else()
     endif()
     add_executable(ndsemu_smoketest tests/SmokeTest.cpp)
     target_link_libraries(ndsemu_smoketest PRIVATE ndsemu_core)
+    add_executable(ndsemu_relaytest tests/RelayTest.cpp)
+    target_link_libraries(ndsemu_relaytest PRIVATE ndsemu_core)
 endif()

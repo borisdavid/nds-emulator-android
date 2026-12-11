@@ -65,6 +65,29 @@ class SettingsActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@SettingsActivity, GamepadActivity::class.java)) }
         })
 
+        section(R.string.settings_online)
+        label(R.string.settings_server)
+        list.addView(EditText(this).apply {
+            setText(settings.serverUrl)
+            hint = "mon-relais.exemple.workers.dev"
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    settings.serverUrl = s?.toString().orEmpty()
+                }
+            })
+        })
+        val timeouts = listOf(60, 120, 250)
+        choice(R.string.settings_net_timeout,
+            listOf("Courte (60 ms) : bonne connexion", "Normale (120 ms)", "Longue (250 ms) : connexion lente"),
+            { timeouts.indexOf(settings.netTimeoutMs).coerceAtLeast(0) }, { settings.netTimeoutMs = timeouts[it] })
+        note(R.string.settings_online_note)
+
         section(R.string.settings_emulation)
         val speeds = listOf(2, 3, 4, 0)
         choice(R.string.settings_ff_speed, speeds.map { if (it == 0) "Maximum" else "×$it" },

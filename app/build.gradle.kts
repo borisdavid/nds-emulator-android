@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.borisdavid.ndsemu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         ndk {
             // arm64: almost every phone sold since 2017. x86_64: emulators/Chromebooks.
@@ -76,4 +76,9 @@ android {
             useLegacyPackaging = false
         }
     }
+}
+
+dependencies {
+    // WebSocket client for online play.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
