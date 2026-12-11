@@ -22,6 +22,7 @@
     <string name="menu_load_state">Charger un état…</string>
     <string name="menu_layout">Disposition des écrans…</string>
     <string name="menu_swap">Inverser les écrans</string>
+    <string name="menu_local">Jeu local (même Wi-Fi)…</string>
     <string name="menu_online">Jeu en ligne…</string>
     <string name="menu_settings">Réglages…</string>
     <string name="menu_reset">Redémarrer le jeu</string>
@@ -38,6 +39,33 @@
     <string name="resume_message">Tu as quitté ce jeu le %1$s. Reprendre exactement là où tu en étais ?</string>
     <string name="resume_yes">Reprendre</string>
     <string name="resume_no">Démarrer normalement</string>
+
+    <!-- Local play (same Wi-Fi) -->
+    <string name="local_title">Jeu local</string>
+    <string name="local_intro">Jouez à plusieurs sur le même réseau Wi-Fi, sans internet ni serveur, avec très peu de délai (courses et jeux d\'action compris). Chacun lance le même jeu, l\'un héberge la partie et les autres la rejoignent.\n\nPas de box Wi-Fi ? Active le partage de connexion (point d\'accès) sur un téléphone et connecte l\'autre dessus.</string>
+    <string name="local_host">Héberger</string>
+    <string name="local_join">Rejoindre</string>
+    <string name="local_join_title">Parties sur ce réseau</string>
+    <string name="local_searching">Recherche des parties sur ce réseau Wi-Fi…</string>
+    <string name="local_found">Touche la partie à rejoindre :</string>
+    <string name="local_not_found">Aucune partie trouvée pour l\'instant. Vérifie que l\'autre téléphone a choisi « Héberger » et que vous êtes sur le même Wi-Fi. Certaines box (Wi-Fi invité, isolement des appareils) bloquent la recherche : essaie « Entrer l\'adresse », ou le partage de connexion d\'un des téléphones.</string>
+    <string name="local_same_game">même jeu</string>
+    <plurals name="local_players">
+        <item quantity="one">%1$d joueur</item>
+        <item quantity="other">%1$d joueurs</item>
+    </plurals>
+    <string name="local_by_address">Entrer l\'adresse</string>
+    <string name="local_address_title">Adresse de l\'hôte</string>
+    <string name="local_address_help">L\'adresse est affichée sur le téléphone qui héberge (menu du jeu → Jeu local).</string>
+    <string name="local_bad_address">Adresse invalide.</string>
+    <string name="local_connecting">Connexion à la partie locale…</string>
+    <string name="local_room_host">Partie locale (tu héberges)</string>
+    <string name="local_room">Partie locale</string>
+    <string name="local_waiting">En attente des autres joueurs : sur leur téléphone, menu du jeu → Jeu local → Rejoindre.</string>
+    <string name="local_address">Si la partie n\'apparaît pas chez eux, ils peuvent entrer l\'adresse %1$s.</string>
+    <string name="local_leave">Quitter la partie</string>
+    <string name="local_left">Tu as quitté la partie.</string>
+    <string name="local_lost">Jeu local arrêté</string>
 
     <!-- Online play -->
     <string name="online_title">Jeu en ligne</string>

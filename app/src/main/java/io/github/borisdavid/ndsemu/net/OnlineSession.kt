@@ -32,16 +32,8 @@ class OnlineSession(
     nickname: String,
     game: String,
     timeoutMs: Int,
-    private val listener: Listener,
-) {
-    data class Player(val id: Int, val name: String, val game: String)
-
-    interface Listener {
-        /** We are in the room (also called each time someone joins or leaves). */
-        fun onPlayers(session: OnlineSession, players: List<Player>)
-        /** The connection could not be made, or was lost. Not called after [close]. */
-        fun onClosed(session: OnlineSession, reason: String)
-    }
+    private val listener: NetSession.Listener,
+) : NetSession {
 
     companion object {
         /** Bumped when the messages change; the server refuses other versions. */
@@ -81,12 +73,14 @@ class OnlineSession(
     @Volatile private var socket: WebSocket? = null
     @Volatile private var closed = false
 
-    /** Plug this into the emulator with NativeCore.attachRelay. */
-    val relay = NativeRelay { data -> socket?.send(data.toByteString()) }
+    override val label get() = "En ligne $code"
 
-    var players: List<Player> = emptyList()
+    /** Plug this into the emulator with NativeCore.attachRelay. */
+    override val relay = NativeRelay { data -> socket?.send(data.toByteString()) }
+
+    override var players: List<NetPlayer> = emptyList()
         private set
-    var myId = -1
+    override var myId = -1
         private set
 
     init {
@@ -109,13 +103,10 @@ class OnlineSession(
         }
     }
 
-    fun setTimeoutMs(ms: Int) = relay.setTimeoutMs(ms)
+    override fun setTimeoutMs(ms: Int) = relay.setTimeoutMs(ms)
 
-    /**
-     * Leaves the room. The relay must then be detached from the emulator and
-     * destroyed, on the emulation thread.
-     */
-    fun close() {
+    /** Leaves the room (see [NetSession.close]). */
+    override fun close() {
         closed = true
         relay.setLocalId(-1)
         socket?.close(1000, null)
@@ -149,7 +140,7 @@ class OnlineSession(
                     val arr = msg.optJSONArray("players")
                     val list = (0 until (arr?.length() ?: 0)).map {
                         val p = arr!!.getJSONObject(it)
-                        Player(p.optInt("id"), p.optString("name"), p.optString("game"))
+                        NetPlayer(p.optInt("id"), p.optString("name"), p.optString("game"))
                     }
                     if (msg.optString("type") == "welcome") {
                         myId = msg.optInt("id", -1)
