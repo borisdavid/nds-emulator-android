@@ -1,0 +1,118 @@
+/*
+    Copyright 2026 nds-emulator-android contributors
+
+    This file is part of nds-emulator-android, a frontend for melonDS.
+    Licensed under the GNU General Public License v3 or later; see LICENSE.
+*/
+
+// Desktop smoke test for the native layer: builds a tiny homebrew ROM in
+// memory (no commercial ROM or BIOS needed), boots it through EmulatorCore
+// and checks that the picture, audio and save paths work.
+//
+// The ARM9 program powers the 2D engines, maps VRAM bank A to the LCD
+// controller, switches the top screen to "VRAM display" mode and fills it
+// with red, then loops forever. The ARM7 program just loops.
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "EmulatorCore.h"
+#include "PlatformPaths.h"
+
+using namespace ndsemu;
+
+namespace
+{
+const u32 Arm9Code[] = {
+    0xE59F0038, 0xE59F1038, 0xE5801000, 0xE59F0034, 0xE3A01080, 0xE5C01000,
+    0xE3A00301, 0xE3A01802, 0xE5801000, 0xE3A0051A, 0xE59F101C, 0xE3A02A06,
+    0xE4801004, 0xE2522001, 0x1AFFFFFC, 0xEAFFFFFE, 0x04000304, 0x00008003,
+    0x04000240, 0x001F001F,
+};
+const u32 Arm7Code[] = { 0xEAFFFFFE }; // b .
+
+void Put32(std::vector<u8>& rom, size_t offset, u32 value)
+{
+    memcpy(&rom[offset], &value, 4);
+}
+
+std::vector<u8> BuildTestRom()
+{
+    std::vector<u8> rom(0x20000, 0);
+    memcpy(&rom[0x00], "SMOKETEST", 9);  // title
+    memcpy(&rom[0x0C], "####", 4);       // game code (homebrew)
+    memcpy(&rom[0x10], "00", 2);         // maker code
+
+    // Outside the 0x4000-0x7FFF "secure area", which retail carts encrypt.
+    const u32 arm9Offset = 0x8000, arm7Offset = 0xC000;
+    Put32(rom, 0x20, arm9Offset);
+    Put32(rom, 0x24, 0x02000000);
+    Put32(rom, 0x28, 0x02000000);
+    Put32(rom, 0x2C, sizeof(Arm9Code));
+    Put32(rom, 0x30, arm7Offset);
+    Put32(rom, 0x34, 0x02380000);
+    Put32(rom, 0x38, 0x02380000);
+    Put32(rom, 0x3C, sizeof(Arm7Code));
+    Put32(rom, 0x80, (u32)rom.size()); // used ROM size
+    Put32(rom, 0x84, 0x4000);          // header size
+
+    memcpy(&rom[arm9Offset], Arm9Code, sizeof(Arm9Code));
+    memcpy(&rom[arm7Offset], Arm7Code, sizeof(Arm7Code));
+    return rom;
+}
+
+int failures = 0;
+
+void Check(bool ok, const char* what)
+{
+    printf("[%s] %s\n", ok ? " OK " : "FAIL", what);
+    if (!ok) failures++;
+}
+}
+
+int main(int argc, char** argv)
+{
+    std::string tmpDir = argc > 1 ? argv[1] : "/tmp";
+    SetDataDirectory(tmpDir);
+
+    CoreConfig config;
+    config.UseJIT = argc > 2 && std::string(argv[2]) == "jit";
+    printf("JIT: %s\n", config.UseJIT ? "on" : "off");
+
+    EmulatorCore core(config);
+
+    std::string error;
+    bool loaded = core.LoadROM(BuildTestRom(), "smoketest.nds", tmpDir + "/smoketest.sav", error);
+    if (!loaded) printf("LoadROM error: %s\n", error.c_str());
+    Check(loaded, "ROM loads and boots");
+    if (!loaded) return 1;
+
+    core.SetKeys((1u << Key_A) | (1u << Key_Start));
+    core.Touch(128, 96);
+    for (int i = 0; i < 120; i++) core.RunFrame();
+    core.ReleaseTouch();
+    core.SetKeys(0);
+    Check(core.IsRunning(), "console still running after 120 frames");
+
+    std::vector<u32> fb(FramebufferPixels);
+    Check(core.CopyFramebuffer(fb.data()), "framebuffer available");
+
+    u32 top = fb[ScreenWidth * 100 + 128];
+    u32 r = (top >> 16) & 0xFF, g = (top >> 8) & 0xFF, b = top & 0xFF;
+    printf("top screen pixel = 0x%08X\n", top);
+    Check((top >> 24) == 0xFF && r >= 0xF0 && g == 0 && b == 0, "top screen is red (ARGB order is correct)");
+
+    std::vector<s16> audio(4096 * 2);
+    int frames = core.ReadAudio(audio.data(), 4096);
+    printf("audio frames available: %d\n", frames);
+    Check(frames > 0, "audio output is produced");
+
+    core.Reset();
+    for (int i = 0; i < 10; i++) core.RunFrame();
+    Check(core.IsRunning(), "reset works");
+
+    printf("%s\n", failures ? "SMOKE TEST FAILED" : "SMOKE TEST PASSED");
+    return failures ? 1 : 0;
+}

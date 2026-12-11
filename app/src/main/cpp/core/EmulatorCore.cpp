@@ -1,0 +1,314 @@
+/*
+    Copyright 2026 nds-emulator-android contributors
+
+    This file is part of nds-emulator-android, a frontend for melonDS.
+
+    nds-emulator-android is free software: you can redistribute it and/or
+    modify it under the terms of the GNU General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version. See the LICENSE file for details.
+*/
+
+#include "EmulatorCore.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+
+#include "Args.h"
+#include "NDS.h"
+#include "NDSCart.h"
+#include "Platform.h"
+#include "SPI_Firmware.h"
+
+using namespace melonDS;
+
+namespace ndsemu
+{
+
+// Write the save file once the game has stopped writing to it for this many
+// frames (about one second), so a burst of writes ends up as one file write.
+constexpr u32 SaveFlushDelayFrames = 60;
+
+EmulatorCore::EmulatorCore(CoreConfig config) : Config(std::move(config))
+{
+}
+
+EmulatorCore::~EmulatorCore()
+{
+    FlushSave(true);
+    if (NDS)
+        NDS->Stop();
+    NDS.reset();
+}
+
+static Firmware MakeFirmware(const CoreConfig& config)
+{
+    // Generated firmware: no dump of a real DS firmware is needed.
+    Firmware firmware(0);
+
+    auto& user = firmware.GetEffectiveUserData();
+
+    // Nickname: convert the (ASCII/Latin-1 subset of the) UTF-8 name.
+    std::u16string nick;
+    for (unsigned char c : config.Nickname)
+    {
+        if (nick.size() >= 10) break;
+        if (c < 0x80) nick.push_back(c);
+    }
+    if (nick.empty()) nick = u"Joueur";
+    memcpy(user.Nickname, nick.data(), nick.size() * sizeof(char16_t));
+    user.NameLength = (u16)nick.size();
+
+    if (config.Language >= 0 && config.Language < Firmware::Language::Chinese)
+    {
+        user.Settings &= ~Firmware::Language::Reserved;
+        user.Settings |= (Firmware::Language)config.Language;
+    }
+
+    // Unique MAC per phone, so several emulated consoles can find each other.
+    auto& header = firmware.GetHeader();
+    MacAddress mac = header.MacAddr;
+    mac[3] = config.MacSuffix[0];
+    mac[4] = config.MacSuffix[1];
+    mac[5] = config.MacSuffix[2];
+    mac[0] &= 0xFC;
+    header.MacAddr = mac;
+    header.UpdateChecksum();
+
+    firmware.UpdateChecksums();
+    return firmware;
+}
+
+void EmulatorCore::CreateConsole()
+{
+    NDSArgs args {};
+    args.Firmware = MakeFirmware(Config);
+#ifdef JIT_ENABLED
+    if (Config.UseJIT)
+        args.JIT = JITArgs();
+    else
+        args.JIT = std::nullopt;
+#else
+    args.JIT = std::nullopt;
+#endif
+    args.OutputSampleRate = (double)Config.AudioSampleRate;
+    args.Interpolation = AudioInterpolation::Cubic;
+
+    NDS = std::make_unique<melonDS::NDS>(std::move(args), this);
+    NDS->SPI.GetPowerMan()->SetBatteryLevelOkay(true);
+}
+
+void EmulatorCore::SyncClock()
+{
+    time_t now = time(nullptr);
+    struct tm local {};
+    localtime_r(&now, &local);
+    NDS->RTC.SetDateTime(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                         local.tm_hour, local.tm_min, local.tm_sec);
+}
+
+static std::vector<u8> ReadWholeFile(const std::string& path)
+{
+    std::vector<u8> data;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return data;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (len > 0)
+    {
+        data.resize((size_t)len);
+        if (fread(data.data(), 1, data.size(), f) != data.size())
+            data.clear();
+    }
+    fclose(f);
+    return data;
+}
+
+bool EmulatorCore::LoadROM(std::vector<u8>&& rom, const std::string& romName,
+                           const std::string& savePath, std::string& error)
+{
+    FlushSave(true);
+
+    if (rom.size() < 0x200 || rom.size() > 0x40000000)
+    {
+        error = "Ce fichier n'est pas une ROM Nintendo DS valide.";
+        return false;
+    }
+
+    SavePath = savePath;
+    RomName = romName;
+    std::vector<u8> save = savePath.empty() ? std::vector<u8>() : ReadWholeFile(savePath);
+
+    NDSCart::NDSCartArgs cartArgs {};
+    if (!save.empty())
+    {
+        cartArgs.SRAM = std::make_unique<u8[]>(save.size());
+        memcpy(cartArgs.SRAM.get(), save.data(), save.size());
+        cartArgs.SRAMLength = (u32)save.size();
+    }
+
+    u32 romLen = (u32)rom.size();
+    auto romData = std::make_unique<u8[]>(romLen);
+    memcpy(romData.get(), rom.data(), romLen);
+    rom.clear();
+    rom.shrink_to_fit();
+
+    auto cart = NDSCart::ParseROM(std::move(romData), romLen, this, std::move(cartArgs));
+    if (!cart)
+    {
+        error = "Impossible de lire la ROM (fichier corrompu ou format non supporté).";
+        return false;
+    }
+
+    if (!NDS)
+        CreateConsole();
+    else
+        NDS->Stop();
+
+    {
+        std::lock_guard<std::mutex> lock(SaveLock);
+        PendingSave.clear();
+        SaveDirty = false;
+    }
+
+    NDS->SetNDSCart(std::move(cart));
+    NDS->Reset();
+    // The free BIOS replacement cannot run the DS boot menu, so games are
+    // always started directly.
+    NDS->SetupDirectBoot(romName);
+    SyncClock();
+    NDS->Start();
+    Running = true;
+    return true;
+}
+
+bool EmulatorCore::IsRunning() const
+{
+    return Running && NDS && NDS->IsRunning();
+}
+
+void EmulatorCore::Reset()
+{
+    if (!NDS || !NDS->GetNDSCart()) return;
+    FlushSave(true);
+    NDS->Reset();
+    NDS->SetupDirectBoot(RomName);
+    SyncClock();
+    NDS->Start();
+    Running = true;
+}
+
+void EmulatorCore::RunFrame()
+{
+    if (!IsRunning()) return;
+    NDS->RunFrame();
+
+    bool flush = false;
+    {
+        std::lock_guard<std::mutex> lock(SaveLock);
+        if (SaveDirty && ++FramesSinceSaveWrite >= SaveFlushDelayFrames)
+            flush = true;
+    }
+    if (flush) FlushSave();
+}
+
+void EmulatorCore::SetKeys(u32 mask)
+{
+    if (!NDS) return;
+    // melonDS wants 0 = pressed.
+    NDS->SetKeyMask(~mask & 0xFFF);
+}
+
+void EmulatorCore::Touch(int x, int y)
+{
+    if (!NDS) return;
+    x = std::clamp(x, 0, ScreenWidth - 1);
+    y = std::clamp(y, 0, ScreenHeight - 1);
+    NDS->TouchScreen((u16)x, (u16)y);
+}
+
+void EmulatorCore::ReleaseTouch()
+{
+    if (NDS) NDS->ReleaseScreen();
+}
+
+void EmulatorCore::SetLidClosed(bool closed)
+{
+    if (NDS) NDS->SetLidClosed(closed);
+}
+
+bool EmulatorCore::CopyFramebuffer(u32* dst)
+{
+    if (!NDS) return false;
+    void* top = nullptr;
+    void* bottom = nullptr;
+    if (!NDS->GPU.GetFramebuffers(&top, &bottom) || !top || !bottom)
+        return false;
+
+    constexpr size_t screenBytes = ScreenWidth * ScreenHeight * sizeof(u32);
+    memcpy(dst, top, screenBytes);
+    memcpy(dst + ScreenWidth * ScreenHeight, bottom, screenBytes);
+    // melonDS gives BGRA with an undefined alpha byte: force opaque so the
+    // pixels can be used directly as Android ARGB_8888 colors.
+    for (int i = 0; i < FramebufferPixels; i++)
+        dst[i] |= 0xFF000000;
+    return true;
+}
+
+int EmulatorCore::ReadAudio(s16* dst, int maxFrames)
+{
+    if (!NDS) return 0;
+    return NDS->SPU.ReadOutput(dst, maxFrames);
+}
+
+void EmulatorCore::OnSaveWritten(const u8* data, u32 len)
+{
+    std::lock_guard<std::mutex> lock(SaveLock);
+    PendingSave.assign(data, data + len);
+    SaveDirty = true;
+    FramesSinceSaveWrite = 0;
+}
+
+void EmulatorCore::FlushSave(bool force)
+{
+    std::vector<u8> data;
+    {
+        std::lock_guard<std::mutex> lock(SaveLock);
+        if (!SaveDirty) return;
+        if (!force && FramesSinceSaveWrite < SaveFlushDelayFrames) return;
+        data = PendingSave;
+        SaveDirty = false;
+    }
+    if (SavePath.empty() || data.empty()) return;
+
+    // Write to a temporary file first so a crash never leaves a half-written save.
+    std::string tmp = SavePath + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f)
+    {
+        Platform::Log(Platform::LogLevel::Error, "Cannot write save %s\n", tmp.c_str());
+        return;
+    }
+    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = (fflush(f) == 0) && ok;
+    fclose(f);
+    if (ok)
+        rename(tmp.c_str(), SavePath.c_str());
+    else
+        Platform::Log(Platform::LogLevel::Error, "Short write on save %s\n", tmp.c_str());
+}
+
+void EmulatorCore::OnStop()
+{
+    Running = false;
+}
+
+void EmulatorCore::SetMultiplayerBackend(std::shared_ptr<MultiplayerBackend> backend)
+{
+    Multiplayer = std::move(backend);
+}
+
+}
