@@ -16,11 +16,13 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -86,6 +88,11 @@ class EmulatorActivity : Activity() {
     private var leftTriggerDown = false
     private var rightTriggerDown = false
 
+    // Layout editor: the layout being changed, for the current orientation.
+    private var editLayout: CustomLayout? = null
+    private var editPortrait = true
+    private lateinit var editBar: LinearLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -121,6 +128,13 @@ class EmulatorActivity : Activity() {
             onRelease = emulation::releaseTouch,
             onMenu = ::showMenu,
             onFastForward = { fastForwardToggled = !fastForwardToggled; updateSpeed() },
+            onQuickSave = { if (romLoaded) saveState(QUICK_SLOT) },
+            onQuickLoad = ::quickLoad,
+            onHiddenChanged = { hidden ->
+                settings.controlsHidden = hidden
+                if (hidden) toast(getString(R.string.controls_hidden_hint))
+            },
+            onLayoutEdited = ::applyLayout,
         )
 
         val root = object : FrameLayout(this) {
@@ -134,6 +148,11 @@ class EmulatorActivity : Activity() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         root.addView(screenView, FrameLayout.LayoutParams(match, match))
         root.addView(controlsView, FrameLayout.LayoutParams(match, match))
+        editBar = makeEditBar()
+        root.addView(editBar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ))
         setContentView(root)
         hideSystemBars()
         applySettings()
@@ -174,6 +193,7 @@ class EmulatorActivity : Activity() {
         controlsView.opacity = settings.controlsOpacity
         controlsView.sizeScale = settings.controlsSize / 100f
         controlsView.haptics = settings.haptics
+        controlsView.userHidden = settings.controlsHidden
         requestedOrientation = when (settings.orientation) {
             1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -186,10 +206,109 @@ class EmulatorActivity : Activity() {
 
     private fun applyLayout() {
         if (viewWidth == 0 || viewHeight == 0) return
-        val mode = if (viewHeight >= viewWidth) settings.layoutPortrait else settings.layoutLandscape
-        val layout = ScreenLayout(viewWidth, viewHeight, mode, settings.swapScreens)
+        val portrait = viewHeight >= viewWidth
+        val mode = if (portrait) settings.layoutPortrait else settings.layoutLandscape
+        // The phone turned while editing: keep what was done, edit the other orientation.
+        if (editLayout != null && portrait != editPortrait) {
+            settings.setCustomLayout(editPortrait, editLayout!!)
+            editPortrait = portrait
+            editLayout = settings.customLayout(portrait)
+            controlsView.startEditing(editLayout!!)
+        }
+        val custom = editLayout ?: settings.customLayout(portrait)
+        val layout = ScreenLayout(viewWidth, viewHeight, mode, settings.swapScreens, custom)
         screenView.setScreenLayout(layout)
         controlsView.setScreenLayout(layout)
+    }
+
+    // ---- Layout editor ----
+
+    private fun makeEditBar(): LinearLayout {
+        val density = resources.displayMetrics.density
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(android.graphics.Color.argb(230, 40, 40, 48))
+            val p = (4 * density).toInt()
+            setPadding(p, p, p, p)
+            visibility = View.GONE
+        }
+        fun add(res: Int, action: () -> Unit) {
+            bar.addView(Button(this).apply {
+                text = getString(res)
+                isAllCaps = false
+                minWidth = 0
+                minimumWidth = 0
+                val p = (10 * density).toInt()
+                setPadding(p, 0, p, 0)
+                setOnClickListener { action() }
+            })
+        }
+        add(R.string.edit_smaller) { if (!controlsView.resizeSelected(1 / 1.1f)) toast(getString(R.string.edit_select_first)) }
+        add(R.string.edit_bigger) { if (!controlsView.resizeSelected(1.1f)) toast(getString(R.string.edit_select_first)) }
+        add(R.string.edit_move_bar) {
+            // The bar may hide what you want to move: send it to the other edge.
+            val lp = bar.layoutParams as FrameLayout.LayoutParams
+            val atTop = lp.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.TOP
+            lp.gravity = (if (atTop) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            bar.layoutParams = lp
+        }
+        add(R.string.edit_reset, ::askReset)
+        add(R.string.edit_cancel) { finishEditing(save = false) }
+        add(R.string.edit_done) { finishEditing(save = true) }
+        return bar
+    }
+
+    private fun startEditing() {
+        if (viewWidth == 0 || viewHeight == 0) return
+        menuOpen = true
+        emulation.setPaused(true)
+        editPortrait = viewHeight >= viewWidth
+        val layout = settings.customLayout(editPortrait)
+        editLayout = layout
+        controlsView.startEditing(layout)
+        editBar.visibility = View.VISIBLE
+        applyLayout()
+        Toast.makeText(this, R.string.edit_help, Toast.LENGTH_LONG).show()
+    }
+
+    private fun finishEditing(save: Boolean) {
+        val layout = editLayout ?: return
+        if (save) {
+            settings.setCustomLayout(editPortrait, layout)
+            toast(getString(R.string.edit_saved))
+        }
+        editLayout = null
+        controlsView.stopEditing()
+        editBar.visibility = View.GONE
+        applyLayout()
+        resumeAfterDialog()
+    }
+
+    private fun askReset() {
+        val layout = editLayout ?: return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.edit_reset_title)
+            .setItems(arrayOf(getString(R.string.edit_reset_one), getString(R.string.edit_reset_all))) { _, which ->
+                if (which == 0) {
+                    if (!controlsView.resetSelected()) toast(getString(R.string.edit_select_first))
+                } else {
+                    val fresh = CustomLayout()
+                    editLayout = fresh
+                    controlsView.startEditing(fresh)
+                    applyLayout()
+                }
+            }
+            .show()
+    }
+
+    private fun quickLoad() {
+        if (!romLoaded) return
+        val file = states.slotFile(QUICK_SLOT)
+        if (!file.exists()) {
+            toast(getString(R.string.state_slot, QUICK_SLOT) + " — " + getString(R.string.state_empty))
+            return
+        }
+        loadState(file)
     }
 
     private fun swapScreens() {
@@ -357,6 +476,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_online to ::showOnline,
             R.string.menu_layout to ::showLayoutChoice,
             R.string.menu_swap to ::swapScreens,
+            R.string.menu_edit_layout to ::startEditing,
             R.string.menu_settings to { startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_FROM_GAME, true)) },
             R.string.menu_reset to { emulation.post { it.reset() } },
             R.string.menu_quit to ::finish,
@@ -743,7 +863,7 @@ class EmulatorActivity : Activity() {
     private fun runHotkey(hotkey: Hotkey) {
         when (hotkey) {
             Hotkey.QUICK_SAVE -> saveState(QUICK_SLOT)
-            Hotkey.QUICK_LOAD -> loadState(states.slotFile(QUICK_SLOT))
+            Hotkey.QUICK_LOAD -> quickLoad()
             Hotkey.SWAP_SCREENS -> swapScreens()
             Hotkey.MENU -> showMenu()
             Hotkey.FAST_FORWARD -> {}
@@ -752,7 +872,9 @@ class EmulatorActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.repeatCount == 0) showMenu()
+            if (event.repeatCount == 0) {
+                if (editLayout != null) finishEditing(save = false) else showMenu()
+            }
             return true
         }
         if (!handleKey(keyCode, true, event.repeatCount > 0)) return super.onKeyDown(keyCode, event)

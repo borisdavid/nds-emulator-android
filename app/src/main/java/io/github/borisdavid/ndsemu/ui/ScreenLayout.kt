@@ -33,12 +33,27 @@ class ScreenLayout(
     val height: Int,
     val mode: LayoutMode = LayoutMode.STACKED,
     val swap: Boolean = false,
+    /** Screens and buttons moved by the user (layout editor). */
+    val custom: CustomLayout = CustomLayout(),
 ) {
     val portrait = height >= width
     val top = RectF()
     val bottom = RectF()
-    /** Smallest rectangle holding both screens; the controls go around it. */
+    /** Smallest rectangle holding both screens. */
     val screens = RectF()
+
+    /** Where the screens would be if the user had not moved them. */
+    val defaultTop = RectF()
+    val defaultBottom = RectF()
+    /** Same as [screens] for the default places; the default controls go around it. */
+    val defaultScreens = RectF()
+
+    /**
+     * Names under which the moved screens are kept: one per mode and swap,
+     * so each arrangement remembers its own places.
+     */
+    val topId = "screen_${mode.id}_${if (swap) 1 else 0}_top"
+    val bottomId = "screen_${mode.id}_${if (swap) 1 else 0}_bottom"
 
     init {
         val w = width.toFloat()
@@ -103,8 +118,17 @@ class ScreenLayout(
             }
         }
 
-        screens.set(top)
-        if (screens.isEmpty) screens.set(bottom) else if (!bottom.isEmpty) screens.union(bottom)
+        defaultTop.set(top)
+        defaultBottom.set(bottom)
+        union(defaultScreens, defaultTop, defaultBottom)
+        custom.place(topId, defaultTop, width, height, top)
+        custom.place(bottomId, defaultBottom, width, height, bottom)
+        union(screens, top, bottom)
+    }
+
+    private fun union(out: RectF, a: RectF, b: RectF) {
+        out.set(a)
+        if (out.isEmpty) out.set(b) else if (!b.isEmpty) out.union(b)
     }
 
     val touchScreenVisible: Boolean get() = !bottom.isEmpty
