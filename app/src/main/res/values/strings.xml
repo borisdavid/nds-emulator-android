@@ -80,6 +80,8 @@
     <string name="local_leave">Quitter la partie</string>
     <string name="local_left">Tu as quitté la partie.</string>
     <string name="net_no_fast_forward">Avance rapide impossible pendant le jeu à plusieurs : les consoles doivent tourner à la même vitesse.</string>
+    <string name="settings_fast_sync">Synchro rapide à plusieurs (expérimental)</string>
+    <string name="settings_fast_sync_note">Sur la console qui rejoint, répond à l\'autre dès que son message arrive au lieu d\'attendre l\'image suivante : plus d\'images/s pendant le jeu à plusieurs. Désactive-le si la connexion échoue.</string>
     <string name="net_diagnostics">Diagnostic :</string>
     <string name="local_lost">Jeu local arrêté</string>
 

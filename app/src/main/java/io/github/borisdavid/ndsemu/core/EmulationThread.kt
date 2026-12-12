@@ -58,6 +58,15 @@ class EmulationThread(
     /** 1 = normal speed, N = N times faster, 0 = as fast as the phone can. */
     @Volatile var speed = 1
 
+    /**
+     * Frames this console may run ahead of the clock. Used by a console that
+     * is a wireless client in a running exchange: instead of sleeping until
+     * its next frame (and answering the host's messages late), it goes on and
+     * waits for the host's next message, answering as soon as it arrives. The
+     * host keeps both consoles at normal speed.
+     */
+    @Volatile var lead = 0
+
     /** Runs [task] on the emulation thread before the next frame. */
     fun post(task: (NativeCore) -> Unit) {
         lock.withLock {
@@ -191,10 +200,10 @@ class EmulationThread(
                 val frameNanos = FRAME_NANOS / currentSpeed
                 nextFrame += frameNanos
                 val now = System.nanoTime()
-                val wait = nextFrame - now
+                val wait = nextFrame - now - lead * frameNanos
                 if (wait > 0) {
                     Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
-                } else if (wait < -4 * frameNanos) {
+                } else if (nextFrame - now < -4 * frameNanos) {
                     nextFrame = now
                 }
             }
