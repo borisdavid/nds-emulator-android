@@ -7,6 +7,7 @@ package io.github.borisdavid.ndsemu.core
 import android.content.Context
 import android.net.Uri
 import io.github.borisdavid.ndsemu.input.InputMap
+import io.github.borisdavid.ndsemu.ui.CustomLayout
 import io.github.borisdavid.ndsemu.ui.LayoutMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -110,6 +111,23 @@ class Settings(context: Context) {
     var hideControlsWithGamepad: Boolean
         get() = bool("hide_controls_gamepad", true)
         set(value) = putBool("hide_controls_gamepad", value)
+
+    /** The gamepad buttons were hidden with the on-screen hide button (touch-only play). */
+    var controlsHidden: Boolean
+        get() = bool("controls_hidden", false)
+        set(value) = putBool("controls_hidden", value)
+
+    /** Buttons and screens moved in the layout editor, one layout per orientation. */
+    fun customLayout(portrait: Boolean): CustomLayout =
+        CustomLayout.decode(prefs.getString(customKey(portrait), null))
+
+    fun setCustomLayout(portrait: Boolean, value: CustomLayout) {
+        prefs.edit().apply {
+            if (value.isEmpty) remove(customKey(portrait)) else putString(customKey(portrait), value.encode())
+        }.apply()
+    }
+
+    private fun customKey(portrait: Boolean) = if (portrait) "custom_layout_portrait" else "custom_layout_landscape"
 
     // ---- Gamepad ----
 

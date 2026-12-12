@@ -77,6 +77,16 @@ class SettingsActivity : Activity() {
         slider(R.string.settings_opacity, 0, 100, { settings.controlsOpacity }, { settings.controlsOpacity = it }) { "$it %" }
         slider(R.string.settings_size, 60, 150, { settings.controlsSize }, { settings.controlsSize = it }) { "$it %" }
         check(R.string.settings_haptics, { settings.haptics }, { settings.haptics = it })
+        label(R.string.settings_layout_hint)
+        list.addView(Button(this).apply {
+            text = getString(R.string.settings_reset_layout)
+            setOnClickListener {
+                settings.setCustomLayout(true, CustomLayout())
+                settings.setCustomLayout(false, CustomLayout())
+                settings.controlsHidden = false
+                Toast.makeText(this@SettingsActivity, R.string.settings_layout_reset_done, Toast.LENGTH_SHORT).show()
+            }
+        })
 
         section(R.string.settings_gamepad)
         check(R.string.settings_hide_gamepad, { settings.hideControlsWithGamepad }, { settings.hideControlsWithGamepad = it })

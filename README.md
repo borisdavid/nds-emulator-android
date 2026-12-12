@@ -25,6 +25,9 @@ Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version 
 - **Sauvegardes d'état** : 5 emplacements, plus une sauvegarde automatique quand tu quittes le jeu, proposée au lancement suivant.
 - **Avance rapide** : bouton « » » à l'écran ou gâchette R2, de ×2 à la vitesse maximale.
 - **Boutons à l'écran** : opacité, taille et vibration réglables ; ils se masquent quand une manette est utilisée.
+- **Disposition libre** : menu ☰ → « Déplacer les boutons et les écrans » pour déplacer et redimensionner chaque bouton et chaque écran (glisser, pincer ou −/+), séparément en portrait et en paysage.
+- **Mode tactile seul** : le bouton 🎮 masque tous les boutons de la manette (et les remet).
+- **Sauvegarde/chargement rapide** : boutons « Sauv. 1 » et « Charg. 1 » à l'écran (emplacement 1).
 - **Manette Bluetooth/USB** : stick analogique, gâchettes, et configuration de chaque bouton (y compris sauvegarde/chargement rapide, inversion des écrans, menu).
 - **Performances** : recompilateur JIT et rendu 3D sur un second cœur.
 - **Jeu local (même Wi-Fi)** : sans internet ni serveur. Chaque joueur lance le même jeu ; l'un choisit menu du jeu → « Jeu local » → « Héberger », les autres « Rejoindre » et touchent la partie trouvée. Les téléphones se parlent directement (UDP), avec quelques millisecondes de délai : les courses et jeux d'action restent fluides. Sans box, active le partage de connexion d'un téléphone et connecte l'autre dessus.
