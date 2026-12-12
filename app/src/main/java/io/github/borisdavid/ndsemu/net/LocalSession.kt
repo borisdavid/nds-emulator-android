@@ -292,7 +292,6 @@ class LocalBrowser(context: Context, private val onFound: (LanHostInfo) -> Unit)
 private class NetLocks(context: Context) {
     private val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private var wifiLock: WifiManager.WifiLock? = null
-    private var highPerfLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     @Suppress("DEPRECATION")
@@ -304,15 +303,6 @@ private class NetLocks(context: Context) {
             wifiLock = w.createWifiLock(mode, "ndsemu:local-play").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {
         }
-        // Also the older "high performance" mode: some phones don't support
-        // the low-latency one and simply ignore it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                highPerfLock = w.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ndsemu:local-play-hp")
-                    .apply { setReferenceCounted(false); acquire() }
-            } catch (_: Exception) {
-            }
-        }
         try {
             multicastLock = w.createMulticastLock("ndsemu:local-play").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {
@@ -321,10 +311,8 @@ private class NetLocks(context: Context) {
 
     fun release() {
         try { wifiLock?.release() } catch (_: Exception) {}
-        try { highPerfLock?.release() } catch (_: Exception) {}
         try { multicastLock?.release() } catch (_: Exception) {}
         wifiLock = null
-        highPerfLock = null
         multicastLock = null
     }
 }

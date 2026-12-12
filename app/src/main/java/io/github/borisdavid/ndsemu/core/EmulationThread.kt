@@ -58,16 +58,6 @@ class EmulationThread(
     /** 1 = normal speed, N = N times faster, 0 = as fast as the phone can. */
     @Volatile var speed = 1
 
-    /**
-     * In a multiplayer party: how many frames this console may run ahead of
-     * the clock. The consoles wait for each other at every wireless exchange;
-     * a console sleeping until its next frame would answer late and slow the
-     * other one down. With some lead it is already waiting for the other's
-     * message instead (answering as soon as it arrives), and the long-run
-     * speed stays normal.
-     */
-    @Volatile var multiplayerLead = 0
-
     /** Runs [task] on the emulation thread before the next frame. */
     fun post(task: (NativeCore) -> Unit) {
         lock.withLock {
@@ -201,10 +191,10 @@ class EmulationThread(
                 val frameNanos = FRAME_NANOS / currentSpeed
                 nextFrame += frameNanos
                 val now = System.nanoTime()
-                val wait = nextFrame - now - multiplayerLead * frameNanos
+                val wait = nextFrame - now
                 if (wait > 0) {
                     Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
-                } else if (nextFrame - now < -4 * frameNanos) {
+                } else if (wait < -4 * frameNanos) {
                     nextFrame = now
                 }
             }
