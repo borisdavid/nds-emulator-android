@@ -68,21 +68,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK and run the JVM tests (local play)
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk ds-emulateur-debug.apk
+      - name: Rename APK with the app version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^ *versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "apk=ds-emulateur-$VERSION.apk" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/debug/app-debug.apk "ds-emulateur-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: ds-emulateur-debug-apk
-          path: ds-emulateur-debug.apk
+          name: ds-emulateur-${{ steps.version.outputs.version }}-apk
+          path: ${{ steps.version.outputs.apk }}
       # Every build of main is published as the "dev" pre-release, so the
       # APK can be downloaded straight from a phone.
       - name: Publish dev pre-release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APK: ${{ steps.version.outputs.apk }}
         run: |
           gh release delete dev --cleanup-tag --yes || true
-          gh release create dev ds-emulateur-debug.apk \
+          gh release create dev "$APK" \
             --prerelease --target "$GITHUB_SHA" \
-            --title "Version de développement" \
-            --notes "APK de debug compilé automatiquement depuis le commit $GITHUB_SHA. Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."
+            --title "Version de développement $VERSION" \
+            --notes "Version $VERSION de l'application (APK de debug compilé automatiquement depuis le commit ${GITHUB_SHA::7}). Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."
