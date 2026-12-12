@@ -73,6 +73,24 @@ class EmulatorActivity : Activity() {
 
     private lateinit var gameTitle: String
     private var net: NetSession? = null
+    private val syncHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastCmdsIn = -1
+
+    /**
+     * Fast sync (EmulationThread.lead): only while host messages (CMDs) keep
+     * arriving, i.e. we are a wireless client in a running exchange. Never
+     * while connecting: running ahead then made the connection fail (0.6.3).
+     */
+    private val syncCheck = object : Runnable {
+        override fun run() {
+            val session = net ?: return
+            val cmds = session.relay.stats[2]
+            val active = lastCmdsIn >= 0 && cmds - lastCmdsIn >= 10
+            lastCmdsIn = cmds
+            emulation.lead = if (active && settings.fastSync) 1 else 0
+            syncHandler.postDelayed(this, 500)
+        }
+    }
 
     private var viewWidth = 0
     private var viewHeight = 0
@@ -631,6 +649,9 @@ class EmulatorActivity : Activity() {
         val session = create(listener)
         net = session
         fastForwardToggled = false
+        lastCmdsIn = -1
+        syncHandler.removeCallbacks(syncCheck)
+        syncHandler.postDelayed(syncCheck, 500)
         emulation.post { it.attachRelay(session.relay) }
         message?.let { toast(it) }
         updateSpeed()
@@ -639,6 +660,8 @@ class EmulatorActivity : Activity() {
     private fun leaveNet() {
         val session = net ?: return
         net = null
+        syncHandler.removeCallbacks(syncCheck)
+        emulation.lead = 0
         session.close()
         // Unplug from the emulator before freeing the native side.
         emulation.post { core ->

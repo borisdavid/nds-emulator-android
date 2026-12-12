@@ -58,6 +58,11 @@ class Settings(context: Context) {
      * How long (ms) a console waits for the others before giving up on a
      * message. Must cover the network round trip through the server.
      */
+    /** Multiplayer client answers right away instead of at its next frame (see EmulationThread.lead). */
+    var fastSync: Boolean
+        get() = bool("fast_sync", true)
+        set(value) = putBool("fast_sync", value)
+
     var netTimeoutMs: Int
         get() = int("net_timeout", 120)
         set(value) = putInt("net_timeout", value)

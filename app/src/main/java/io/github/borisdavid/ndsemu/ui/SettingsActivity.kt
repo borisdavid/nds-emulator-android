@@ -117,6 +117,8 @@ class SettingsActivity : Activity() {
             listOf("Courte (60 ms) : bonne connexion", "Normale (120 ms)", "Longue (250 ms) : connexion lente"),
             { timeouts.indexOf(settings.netTimeoutMs).coerceAtLeast(0) }, { settings.netTimeoutMs = timeouts[it] })
         note(R.string.settings_online_note)
+        check(R.string.settings_fast_sync, { settings.fastSync }, { settings.fastSync = it })
+        note(R.string.settings_fast_sync_note)
 
         section(R.string.settings_emulation)
         val speeds = listOf(2, 3, 4, 0)
