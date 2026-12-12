@@ -272,6 +272,22 @@ JNIEXPORT void JNICALL RELAY_FN(nativeSetTimeout)(JNIEnv*, jobject, jlong handle
     RelayFromHandle(handle)->Backend->SetTimeoutMs(ms);
 }
 
+JNIEXPORT void JNICALL RELAY_FN(nativeSetStale)(JNIEnv*, jobject, jlong handle, jint ms)
+{
+    RelayFromHandle(handle)->Backend->SetStaleMs(ms);
+}
+
+JNIEXPORT jintArray JNICALL RELAY_FN(nativeStats)(JNIEnv* env, jobject, jlong handle)
+{
+    jint stats[RelayBackend::Stat_Count];
+    int values[RelayBackend::Stat_Count];
+    RelayFromHandle(handle)->Backend->GetStats(values);
+    for (int i = 0; i < RelayBackend::Stat_Count; i++) stats[i] = values[i];
+    jintArray out = env->NewIntArray(RelayBackend::Stat_Count);
+    if (out) env->SetIntArrayRegion(out, 0, RelayBackend::Stat_Count, stats);
+    return out;
+}
+
 JNIEXPORT jint JNICALL RELAY_FN(nativeConnectedMask)(JNIEnv*, jobject, jlong handle)
 {
     return RelayFromHandle(handle)->Backend->GetConnectedMask();

@@ -168,6 +168,27 @@ class LanLinkTest {
     }
 
     @Test
+    fun delayIsMeasuredBothWays() {
+        val hr = FakeRelay()
+        var hostRtt = -1
+        val host = LanHost("Hôte", "Jeu", hr::deliver, hr.listener, port = 0, onLatency = { hostRtt = it })
+        toClose += { host.close() }
+        val ar = FakeRelay()
+        var clientRtt = -1
+        val c = LanClient(
+            InetAddress.getLoopbackAddress(), host.port, "A", "Jeu",
+            deliver = ar::deliver, connectedMask = { ar.mask }, onJoined = {}, listener = ar.listener,
+            onLatency = { clientRtt = it },
+        )
+        toClose += { c.close() }
+        c.start()
+        waitFor("both measure the delay", timeoutMs = 4000) { hostRtt >= 0 && clientRtt >= 0 }
+        assertTrue(clientRtt < 100)
+        assertEquals(25, Lan.timeoutForRtt(clientRtt.coerceAtMost(10)))
+        assertEquals(150, Lan.timeoutForRtt(1000))
+    }
+
+    @Test
     fun joiningNobodyFails() {
         val relay = FakeRelay()
         val c = LanClient(

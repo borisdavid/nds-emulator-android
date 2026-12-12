@@ -21,7 +21,7 @@ import java.net.InetAddress
 class LocalSession private constructor(
     context: Context,
     private val listener: NetSession.Listener,
-    timeoutMs: Int,
+    @Suppress("UNUSED_PARAMETER") timeoutMs: Int,
 ) : NetSession {
 
     companion object {
@@ -65,8 +65,21 @@ class LocalSession private constructor(
     override var myId = -1
         private set
 
+    /** Worst recent round trip between the phones (ms), -1 until measured. */
+    @Volatile var latencyMs = -1
+        private set
+
     init {
-        relay.setTimeoutMs(timeoutMs)
+        // melonDS's own LAN mode: frames older than a DS frame are stale, and
+        // the wait follows the measured delay (see Lan.timeoutForRtt). The
+        // online-play timeout setting does not apply here.
+        relay.setStaleMs(16)
+        relay.setTimeoutMs(50)
+    }
+
+    private fun onLatency(ms: Int) {
+        latencyMs = ms
+        relay.setTimeoutMs(Lan.timeoutForRtt(ms))
     }
 
     private val lanListener = object : LanListener {
@@ -85,7 +98,7 @@ class LocalSession private constructor(
     private fun startHost(name: String, game: String) {
         locks.acquire()
         val h = try {
-            LanHost(name, game, deliver = { relay.receive(it) }, listener = lanListener)
+            LanHost(name, game, deliver = { relay.receive(it) }, listener = lanListener, onLatency = ::onLatency)
         } catch (e: Exception) {
             fail("Impossible d'ouvrir la partie locale : $e")
             return
@@ -108,6 +121,7 @@ class LocalSession private constructor(
                     relay.setLocalId(id)
                 },
                 listener = lanListener,
+                onLatency = ::onLatency,
             )
         } catch (e: Exception) {
             fail("Impossible de rejoindre la partie : $e")
@@ -143,7 +157,8 @@ class LocalSession private constructor(
         }
     }
 
-    override fun setTimeoutMs(ms: Int) = relay.setTimeoutMs(ms)
+    /** Not used: the wait follows the measured delay. */
+    override fun setTimeoutMs(ms: Int) {}
 
     override fun close() {
         if (closed) return
