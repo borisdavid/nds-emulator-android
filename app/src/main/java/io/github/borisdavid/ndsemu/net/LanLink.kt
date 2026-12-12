@@ -59,6 +59,7 @@ object Lan {
     internal const val REFUSED = 0x15  // host -> joiner: [reason]
     internal const val PROBE = 0x16    // either way: [time: 4], answered at once with
     internal const val ECHO = 0x17     //   [time: 4] (the same), to measure the delay
+    internal const val AWAKE = 0x18    // either way, every few ms: keeps the Wi-Fi awake (see KeepAwake)
     internal const val DISCOVER = 0x20 // anyone -> broadcast: [proto]
     internal const val ANNOUNCE = 0x21 // host -> asker: [proto][port: 2][players][name][game]
     internal const val MAGIC = 0x5A
@@ -222,6 +223,38 @@ private fun DatagramSocket.lowLatency() = apply {
     }
 }
 
+/**
+ * Phones put their Wi-Fi to sleep between packets (power saving): the router
+ * then keeps what arrives for them until the next wake-up, every ~100 ms.
+ * That turned each DS exchange into a 60-100 ms round trip, far too slow for
+ * the wireless timing, and the other console's replies came too late. A
+ * phone that sends something every few milliseconds stays awake, so we do.
+ */
+private class KeepAwake(private val send: () -> Unit) {
+    @Volatile private var running = true
+
+    init {
+        Thread({
+            while (running) {
+                send()
+                try {
+                    Thread.sleep(KEEP_AWAKE_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }, "lan-awake").urgent().start()
+    }
+
+    fun stop() {
+        running = false
+    }
+
+    companion object {
+        const val KEEP_AWAKE_MS = 8L
+    }
+}
+
 /** Network threads answer the other console right away, even when the phone is busy. */
 private fun Thread.urgent() = apply {
     isDaemon = true
@@ -278,9 +311,13 @@ class LanHost(
         discovery?.let { Thread(::discoveryLoop, "lan-discovery") },
     )
 
+    private val awakeMessage = control(Lan.AWAKE).bytes()
+    private val keepAwake: KeepAwake
+
     init {
         socket.soTimeout = Lan.TICK_MS.toInt()
         threads.forEach { it.urgent().start() }
+        keepAwake = KeepAwake { if (running) synchronized(lock) { sendToPeers(awakeMessage, except = -1) } }
         listener.onPlayers(players())
     }
 
@@ -306,6 +343,7 @@ class LanHost(
     fun close() {
         if (!running) return
         running = false
+        keepAwake.stop()
         // Android forbids network calls on the main thread.
         offMainThread {
             synchronized(lock) {
@@ -412,6 +450,7 @@ class LanHost(
                 when (data[0].toInt() and 0xFF) {
                     Lan.HELLO -> hello(r, from, now)
                     Lan.PROBE -> send(control(Lan.ECHO).int(r.int()).bytes(), from)
+                    Lan.AWAKE -> {}
                     Lan.ECHO -> {
                         val rtt = Lan.nowMs() - r.int()
                         val worst = synchronized(lock) {
@@ -562,7 +601,13 @@ class LanClient(
         socket.soTimeout = Lan.TICK_MS.toInt()
     }
 
-    fun start() = Thread(::loop, "lan-client").urgent().start()
+    private var keepAwake: KeepAwake? = null
+
+    fun start() {
+        Thread(::loop, "lan-client").urgent().start()
+        val awake = control(Lan.AWAKE).bytes()
+        keepAwake = KeepAwake { if (running && myId >= 0) send(awake) }
+    }
 
     /** A message from our own emulator (emulation thread). */
     fun sendLocal(data: ByteArray) {
@@ -577,6 +622,7 @@ class LanClient(
     fun close() {
         if (!running) return
         running = false
+        keepAwake?.stop()
         // Android forbids network calls on the main thread.
         offMainThread {
             val bye = control(Lan.BYE).bytes()
@@ -595,6 +641,7 @@ class LanClient(
     private fun fail(reason: String) {
         if (!running) return
         running = false
+        keepAwake?.stop()
         socket.close()
         listener.onClosed(reason)
     }
