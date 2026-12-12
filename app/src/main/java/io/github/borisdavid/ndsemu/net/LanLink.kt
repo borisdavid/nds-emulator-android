@@ -207,7 +207,25 @@ private fun openSocket(port: Int): DatagramSocket {
     s.reuseAddress = true
     s.broadcast = true
     s.bind(InetSocketAddress(port))
-    return s
+    return s.lowLatency()
+}
+
+/**
+ * Marks our datagrams as "voice" traffic (DSCP EF): Wi-Fi routers and phones
+ * (WMM) send them first and with shorter waits, which cuts the delay and its
+ * spikes when the network is busy.
+ */
+private fun DatagramSocket.lowLatency() = apply {
+    try {
+        trafficClass = 0xB8
+    } catch (_: Exception) {
+    }
+}
+
+/** Network threads answer the other console right away, even when the phone is busy. */
+private fun Thread.urgent() = apply {
+    isDaemon = true
+    priority = Thread.MAX_PRIORITY
 }
 
 // ---- Host ----
@@ -262,7 +280,7 @@ class LanHost(
 
     init {
         socket.soTimeout = Lan.TICK_MS.toInt()
-        threads.forEach { it.isDaemon = true; it.start() }
+        threads.forEach { it.urgent().start() }
         listener.onPlayers(players())
     }
 
@@ -528,7 +546,7 @@ class LanClient(
 ) {
     private val rtt = RttTracker()
     private val hostAddress = InetSocketAddress(host, port)
-    private val socket = DatagramSocket()
+    private val socket = DatagramSocket().lowLatency()
     private val token = Lan.newToken()
     private val hello = control(Lan.HELLO).byte(Lan.PROTOCOL).int(token).text(name).text(game).bytes()
 
@@ -544,7 +562,7 @@ class LanClient(
         socket.soTimeout = Lan.TICK_MS.toInt()
     }
 
-    fun start() = Thread(::loop, "lan-client").apply { isDaemon = true }.start()
+    fun start() = Thread(::loop, "lan-client").urgent().start()
 
     /** A message from our own emulator (emulation thread). */
     fun sendLocal(data: ByteArray) {

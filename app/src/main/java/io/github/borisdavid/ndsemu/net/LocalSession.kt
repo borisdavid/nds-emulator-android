@@ -59,7 +59,11 @@ class LocalSession private constructor(
     /** Where the others can reach the host (shown in case they don't find it by themselves). */
     val hostPort get() = host?.port ?: 0
 
-    override val label get() = if (isHost) "Local (hôte)" else "Local"
+    override val label: String
+        get() {
+            val base = if (isHost) "Local (hôte)" else "Local"
+            return if (latencyMs >= 0) "$base · $latencyMs ms" else base
+        }
     override var players: List<NetPlayer> = emptyList()
         private set
     override var myId = -1
