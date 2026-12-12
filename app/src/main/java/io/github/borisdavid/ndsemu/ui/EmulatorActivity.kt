@@ -631,6 +631,7 @@ class EmulatorActivity : Activity() {
         val session = create(listener)
         net = session
         fastForwardToggled = false
+        emulation.multiplayerLead = 3
         emulation.post { it.attachRelay(session.relay) }
         message?.let { toast(it) }
         updateSpeed()
@@ -639,6 +640,7 @@ class EmulatorActivity : Activity() {
     private fun leaveNet() {
         val session = net ?: return
         net = null
+        emulation.multiplayerLead = 0
         session.close()
         // Unplug from the emulator before freeing the native side.
         emulation.post { core ->
