@@ -657,7 +657,7 @@ class EmulatorActivity : Activity() {
             text.append("• ").append(p.name)
             if (p.id == session.myId) text.append(' ').append(getString(R.string.online_you))
             if (wireless and (1 shl p.id) != 0) text.append(" — ").append(getString(R.string.online_wireless_on))
-            if (p.game.isNotEmpty() && p.game != gameTitle) {
+            if (p.game.isNotEmpty() && !sameGame(p.game)) {
                 text.append(" — ").append(getString(R.string.online_other_game, p.game))
             }
             text.append('\n')
@@ -705,6 +705,9 @@ class EmulatorActivity : Activity() {
             }
         }
     }
+
+    /** The other player's game title, as sent over the network (cut to 60 characters). */
+    private fun sameGame(other: String) = other.take(60) == gameTitle.take(60)
 
     /** A few numbers to understand a party that doesn't work (sent in a screenshot). */
     private fun diagnostics(session: NetSession): String {
@@ -763,7 +766,7 @@ class EmulatorActivity : Activity() {
 
         fun describe(h: LanHostInfo): String {
             val parts = mutableListOf(h.name)
-            if (h.game.isNotEmpty()) parts += if (h.game == gameTitle) getString(R.string.local_same_game) else h.game
+            if (h.game.isNotEmpty()) parts += if (sameGame(h.game)) getString(R.string.local_same_game) else h.game
             if (h.players > 0) parts += resources.getQuantityString(R.plurals.local_players, h.players, h.players)
             return parts.joinToString(" — ")
         }
