@@ -7,7 +7,7 @@
 ## Installer
 
 1. Ouvre la page [Releases](../../releases/tag/dev) depuis ton téléphone.
-2. Télécharge `ds-emulateur-debug.apk` et ouvre-le (Android te demandera d'autoriser l'installation depuis cette source).
+2. Télécharge `ds-emulateur-<version>.apk` (par exemple `ds-emulateur-0.6.0.apk`) et ouvre-le (Android te demandera d'autoriser l'installation depuis cette source).
 3. Lance « DS Émulateur », touche « Choisir le dossier des jeux » et sélectionne le dossier qui contient tes fichiers `.nds`.
 
 Depuis la version 0.2.0, l'APK est toujours signé avec la même clé : les nouvelles versions s'installent par-dessus l'ancienne sans rien perdre. (La version 0.1.0 doit être désinstallée une fois.)
