@@ -127,7 +127,11 @@ class EmulatorActivity : Activity() {
             onTouch = emulation::setTouch,
             onRelease = emulation::releaseTouch,
             onMenu = ::showMenu,
-            onFastForward = { fastForwardToggled = !fastForwardToggled; updateSpeed() },
+            onFastForward = {
+                if (net != null) toast(getString(R.string.net_no_fast_forward))
+                else fastForwardToggled = !fastForwardToggled
+                updateSpeed()
+            },
             onQuickSave = { if (romLoaded) saveState(QUICK_SLOT) },
             onQuickLoad = ::quickLoad,
             onHiddenChanged = { hidden ->
@@ -317,7 +321,8 @@ class EmulatorActivity : Activity() {
     }
 
     private fun updateSpeed() {
-        val ff = fastForwardToggled || fastForwardHeld
+        // Both consoles must run at the same speed for the DS wireless.
+        val ff = (fastForwardToggled || fastForwardHeld) && net == null
         emulation.speed = if (ff) settings.fastForwardSpeed else 1
         controlsView.fastForwardOn = ff
         updateStatus()
@@ -625,9 +630,10 @@ class EmulatorActivity : Activity() {
         }
         val session = create(listener)
         net = session
+        fastForwardToggled = false
         emulation.post { it.attachRelay(session.relay) }
         message?.let { toast(it) }
-        updateStatus()
+        updateSpeed()
     }
 
     private fun leaveNet() {
@@ -669,6 +675,7 @@ class EmulatorActivity : Activity() {
             text.append('\n')
         }
         text.append('\n').append(getString(R.string.online_howto))
+        if (players.size >= 2) text.append("\n\n").append(diagnostics(session))
 
         dialog { choose ->
             setTitle(
@@ -697,6 +704,19 @@ class EmulatorActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** A few numbers to understand a party that doesn't work (sent in a screenshot). */
+    private fun diagnostics(session: NetSession): String {
+        val s = session.relay.stats
+        val parts = mutableListOf<String>()
+        (session as? LocalSession)?.latencyMs?.takeIf { it >= 0 }?.let { parts += "ping $it ms" }
+        parts += "envoyés ${s[0]}"
+        parts += "reçus ${s[1]} (cmd ${s[2]}, rép ${s[3]})"
+        parts += "rép. périmées ${s[4]}"
+        parts += "attentes vaines ${s[5]}/${s[6]}"
+        parts += "jetés ${s[7]}"
+        return getString(R.string.net_diagnostics) + " " + parts.joinToString(" · ")
     }
 
     // ---- Local play (same Wi-Fi) ----

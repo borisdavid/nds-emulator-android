@@ -59,6 +59,23 @@ public:
     // Thread-safe. How long the emulator may wait for the other consoles
     // (the network round trip must fit in it).
     void SetTimeoutMs(int ms);
+    // Thread-safe. How long a received frame may wait in the queue before it
+    // is considered part of an exchange that is already over.
+    void SetStaleMs(int ms);
+    // Counters for the diagnostics shown to the player (thread-safe).
+    enum Stat
+    {
+        Stat_FramesOut,
+        Stat_FramesIn,
+        Stat_CmdsIn,
+        Stat_RepliesIn,
+        Stat_RepliesStale,
+        Stat_ReplyTimeouts,  // host waited for a reply that never came
+        Stat_HostTimeouts,   // client waited for the host that never came
+        Stat_Dropped,        // frames that waited too long in the queue
+        Stat_Count
+    };
+    void GetStats(int* out);
     // Thread-safe. A binary message from the server.
     void OnMessage(const u8* data, size_t len);
     // Thread-safe. Bit N set = player N has the DS wireless on.
@@ -99,6 +116,8 @@ private:
     int LastHostId = -1;
     bool WifiOn = false;
     std::chrono::milliseconds Timeout {120};
+    std::chrono::milliseconds StaleAfter {50};
+    int Stats[Stat_Count] = {};
 
     int SendFrame(u8 kind, u16 aid, const u8* data, int len, u64 timestamp);
     void SendControl(u8 type);

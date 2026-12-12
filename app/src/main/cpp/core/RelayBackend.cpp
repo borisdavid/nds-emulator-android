@@ -18,9 +18,6 @@ namespace
 constexpr int MaxFrameSize = 2048;
 // Each client reply has a 1 KiB slot in melonDS's reply buffer.
 constexpr int MaxReplySize = 1024;
-// Frames are consumed by the emulator within a frame or so; a frame that has
-// waited longer than this belongs to an exchange that is already over.
-constexpr auto StaleAfter = std::chrono::milliseconds(50);
 // Keeps a flood (or a paused emulator) from eating memory.
 constexpr size_t MaxQueued = 256;
 
@@ -64,6 +61,18 @@ void RelayBackend::SetTimeoutMs(int ms)
     Timeout = std::chrono::milliseconds(ms < 10 ? 10 : (ms > 1000 ? 1000 : ms));
 }
 
+void RelayBackend::SetStaleMs(int ms)
+{
+    std::lock_guard<std::mutex> guard(Lock);
+    StaleAfter = std::chrono::milliseconds(ms < 5 ? 5 : (ms > 500 ? 500 : ms));
+}
+
+void RelayBackend::GetStats(int* out)
+{
+    std::lock_guard<std::mutex> guard(Lock);
+    for (int i = 0; i < Stat_Count; i++) out[i] = Stats[i];
+}
+
 u16 RelayBackend::GetConnectedMask()
 {
     std::lock_guard<std::mutex> guard(Lock);
@@ -97,6 +106,9 @@ void RelayBackend::OnMessage(const u8* data, size_t len)
             p.Arrival = Clock::now();
             p.Data.assign(data + FrameHeaderSize, data + len);
 
+            Stats[Stat_FramesIn]++;
+            if (p.Kind == 1) Stats[Stat_CmdsIn]++;
+            if (p.Kind == 2) Stats[Stat_RepliesIn]++;
             auto& queue = (p.Kind == 2) ? Replies : Packets;
             if (queue.size() >= MaxQueued) queue.pop_front();
             queue.push_back(std::move(p));
@@ -132,6 +144,7 @@ int RelayBackend::SendFrame(u8 kind, u16 aid, const u8* data, int len, u64 times
         if (MyId < 0) return 0;
         // Replies only matter to the console that sent the CMD.
         target = (kind == 2 && LastHostId >= 0) ? (u8)LastHostId : Broadcast;
+        Stats[Stat_FramesOut]++;
     }
 
     std::vector<u8> msg(FrameHeaderSize + len);
@@ -149,7 +162,10 @@ int RelayBackend::SendFrame(u8 kind, u16 aid, const u8* data, int len, u64 times
 void RelayBackend::DropStale(Clock::time_point now)
 {
     while (!Packets.empty() && now - Packets.front().Arrival > StaleAfter)
+    {
         Packets.pop_front();
+        Stats[Stat_Dropped]++;
+    }
 }
 
 int RelayBackend::RecvPacketGeneric(u8* data, bool block, u64* timestamp)
@@ -166,7 +182,11 @@ int RelayBackend::RecvPacketGeneric(u8* data, bool block, u64* timestamp)
         if (Arrived.wait_until(guard, deadline) == std::cv_status::timeout)
         {
             DropStale(Clock::now());
-            if (Packets.empty()) return 0;
+            if (Packets.empty())
+            {
+                Stats[Stat_HostTimeouts]++;
+                return 0;
+            }
             break;
         }
         if (MyId < 0) return 0;
@@ -262,7 +282,10 @@ u16 RelayBackend::RecvReplies(u8* data, u64 timestamp, u16 aidmask)
         while (Replies.empty())
         {
             if (Arrived.wait_until(guard, deadline) == std::cv_status::timeout && Replies.empty())
+            {
+                Stats[Stat_ReplyTimeouts]++;
                 return ret;
+            }
             if (MyId < 0) return ret;
             // Someone left while we waited.
             if (((replied & Connected) == Connected) && Replies.empty()) return ret;
@@ -272,7 +295,11 @@ u16 RelayBackend::RecvReplies(u8* data, u64 timestamp, u16 aidmask)
         Replies.pop_front();
 
         // Stale: a reply to an earlier CMD.
-        if (timestamp >= 32 && p.Timestamp < timestamp - 32) continue;
+        if (timestamp >= 32 && p.Timestamp < timestamp - 32)
+        {
+            Stats[Stat_RepliesStale]++;
+            continue;
+        }
 
         u16 aid = p.Aid;
         if (!p.Data.empty() && aid >= 1 && aid <= 15)

@@ -34,6 +34,18 @@ class NativeRelay(private val onSend: (ByteArray) -> Unit) {
         if (handle != 0L) nativeSetTimeout(handle, ms)
     }
 
+    /** How long a received frame may wait for the emulator before being dropped. */
+    fun setStaleMs(ms: Int) {
+        if (handle != 0L) nativeSetStale(handle, ms)
+    }
+
+    /**
+     * Counters for diagnostics: frames out, frames in, CMDs in, replies in,
+     * stale replies, reply timeouts (host side), host timeouts (client side),
+     * frames dropped for waiting too long.
+     */
+    val stats: IntArray get() = if (handle != 0L) nativeStats(handle) else IntArray(8)
+
     fun receive(data: ByteArray) {
         if (handle != 0L) nativeReceive(handle, data)
     }
@@ -55,5 +67,7 @@ class NativeRelay(private val onSend: (ByteArray) -> Unit) {
     private external fun nativeSetLocalId(handle: Long, id: Int)
     private external fun nativeSetTimeout(handle: Long, ms: Int)
     private external fun nativeConnectedMask(handle: Long): Int
+    private external fun nativeSetStale(handle: Long, ms: Int)
+    private external fun nativeStats(handle: Long): IntArray
     private external fun nativeReceive(handle: Long, data: ByteArray)
 }

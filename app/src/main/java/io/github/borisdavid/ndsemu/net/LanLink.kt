@@ -57,6 +57,8 @@ object Lan {
     internal const val PING = 0x13     // joiner -> host, every second: [wireless 0/1]
     internal const val BYE = 0x14      // either way: leaving
     internal const val REFUSED = 0x15  // host -> joiner: [reason]
+    internal const val PROBE = 0x16    // either way: [time: 4], answered at once with
+    internal const val ECHO = 0x17     //   [time: 4] (the same), to measure the delay
     internal const val DISCOVER = 0x20 // anyone -> broadcast: [proto]
     internal const val ANNOUNCE = 0x21 // host -> asker: [proto][port: 2][players][name][game]
     internal const val MAGIC = 0x5A
@@ -72,6 +74,15 @@ object Lan {
 
     private val random = SecureRandom()
     internal fun newToken() = random.nextInt()
+
+    internal fun nowMs() = (System.nanoTime() / 1_000_000).toInt()
+
+    /**
+     * How long the emulator should wait for the other phones, from the
+     * measured round trip: like melonDS's own LAN mode (25 ms) on a good
+     * network, longer when the Wi-Fi is slow.
+     */
+    fun timeoutForRtt(rttMs: Int) = (rttMs + 15).coerceIn(25, 150)
 
     /** The phone's addresses on local networks (Wi-Fi, hotspot), best first. */
     fun localAddresses(): List<String> = try {
@@ -119,6 +130,20 @@ interface LanListener {
     fun onPlayers(players: List<NetPlayer>)
     /** The party ended without us asking (host gone, refused...). */
     fun onClosed(reason: String)
+}
+
+/** Round-trip times of the last few probes; reports the worst of them. */
+internal class RttTracker {
+    private val samples = IntArray(8) { -1 }
+    private var next = 0
+
+    fun add(ms: Int): Int = synchronized(this) {
+        samples[next] = ms.coerceAtLeast(0)
+        next = (next + 1) % samples.size
+        worst()
+    }
+
+    fun worst(): Int = synchronized(this) { samples.max() }
 }
 
 // ---- Small binary helpers ----
@@ -198,6 +223,8 @@ class LanHost(
     private val deliver: (ByteArray) -> Unit,
     private val listener: LanListener,
     port: Int = Lan.GAME_PORT,
+    /** The worst recent round trip to any phone of the party, in ms. */
+    private val onLatency: (Int) -> Unit = {},
 ) {
     private class Peer(
         val id: Int,
@@ -207,6 +234,7 @@ class LanHost(
         val game: String,
         var lastSeen: Long,
         var wireless: Boolean = false,
+        val rtt: RttTracker = RttTracker(),
     )
 
     private val socket: DatagramSocket = try {
@@ -340,6 +368,7 @@ class LanHost(
                 changed = true
             }
             sendToPeers(rosterMessage(Lan.ROSTER), except = -1)
+            sendToPeers(control(Lan.PROBE).int(Lan.nowMs()).bytes(), except = -1)
         }
         if (changed) listener.onPlayers(players())
     }
@@ -364,6 +393,17 @@ class LanHost(
             try {
                 when (data[0].toInt() and 0xFF) {
                     Lan.HELLO -> hello(r, from, now)
+                    Lan.PROBE -> send(control(Lan.ECHO).int(r.int()).bytes(), from)
+                    Lan.ECHO -> {
+                        val rtt = Lan.nowMs() - r.int()
+                        val worst = synchronized(lock) {
+                            val p = peers.values.find { it.address == from } ?: return
+                            p.lastSeen = now
+                            p.rtt.add(rtt)
+                            peers.values.maxOf { it.rtt.worst() }
+                        }
+                        onLatency(worst)
+                    }
                     Lan.PING -> {
                         val wireless = r.byte() != 0
                         synchronized(lock) {
@@ -483,7 +523,10 @@ class LanClient(
     private val connectedMask: () -> Int,
     private val onJoined: (Int) -> Unit,
     private val listener: LanListener,
+    /** The worst recent round trip to the host, in ms. */
+    private val onLatency: (Int) -> Unit = {},
 ) {
+    private val rtt = RttTracker()
     private val hostAddress = InetSocketAddress(host, port)
     private val socket = DatagramSocket()
     private val token = Lan.newToken()
@@ -565,9 +608,10 @@ class LanClient(
                     fail("La connexion avec le téléphone hôte a été perdue.")
                     return
                 }
-                if (now - lastSent >= Lan.ROSTER_EVERY_MS) {
+                if (now - lastSent >= Lan.ROSTER_EVERY_MS / 2) {
                     lastSent = now
                     send(control(Lan.PING).byte(if (wireless) 1 else 0).bytes())
+                    send(control(Lan.PROBE).int(Lan.nowMs()).bytes())
                 }
             }
 
@@ -602,6 +646,8 @@ class LanClient(
                         }
                         roster(list, mask)
                     }
+                    Lan.PROBE -> send(control(Lan.ECHO).int(r.int()).bytes())
+                    Lan.ECHO -> onLatency(rtt.add(Lan.nowMs() - r.int()))
                     Lan.ROSTER -> if (myId >= 0) {
                         val (list, mask) = r.roster()
                         roster(list, mask)
