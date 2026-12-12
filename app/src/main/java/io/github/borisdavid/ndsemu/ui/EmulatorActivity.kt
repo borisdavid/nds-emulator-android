@@ -331,7 +331,7 @@ class EmulatorActivity : Activity() {
     private fun updateStatus() {
         val speed = emulation.speed
         val parts = mutableListOf<String>()
-        if (settings.showFps && lastFps > 0) parts += "$lastFps i/s"
+        if ((settings.showFps || net != null) && lastFps > 0) parts += "$lastFps i/s"
         if (speed != 1) parts += if (speed == 0) "» max" else "» ×$speed"
         net?.let { parts += "${it.label} · ${it.players.size.coerceAtLeast(1)} j." }
         controlsView.statusText = parts.takeIf { it.isNotEmpty() }?.joinToString("  ")
