@@ -7,6 +7,7 @@ package io.github.borisdavid.ndsemu.core
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
 import android.util.Log
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
@@ -23,14 +24,21 @@ class EmulationThread(
     private val createCore: () -> NativeCore,
     private val onFrame: (IntArray) -> Unit,
     private val onError: (String) -> Unit,
-    /** Emulated frames per second, about once a second (emulation thread). */
-    private val onFps: (Int) -> Unit = {},
+    /**
+     * About once a second (emulation thread): emulated frames per second, and
+     * the average time in ms a frame took to compute (sleep excluded).
+     */
+    private val onFps: (fps: Int, busyMs: Float) -> Unit = { _, _ -> },
+    /** Asks Android to keep the CPU fast for these threads (see PerformanceBoost). */
+    private val createBoost: (threadIds: IntArray, targetNanos: Long) -> PerformanceBoost? = { _, _ -> null },
 ) {
     companion object {
         private const val TAG = "EmulationThread"
         const val SAMPLE_RATE = 48000
         // The DS refreshes its screens 59.8261 times per second.
         private const val FRAME_NANOS = (1_000_000_000.0 / 59.8261).toLong()
+        // The 3D renderer thread exists once the game has run a little.
+        private const val BOOST_AFTER_FRAMES = 60
     }
 
     private val lock = ReentrantLock()
@@ -120,6 +128,10 @@ class EmulationThread(
         var lastPresent = 0L
         var fpsFrames = 0
         var fpsStart = System.nanoTime()
+        var busyNanos = 0L
+        var runningFrames = 0
+        var boost: PerformanceBoost? = null
+        var boostSpeed = 1
 
         try {
             audio?.play()
@@ -159,6 +171,7 @@ class EmulationThread(
                     continue
                 }
 
+                val frameStart = System.nanoTime()
                 core.setKeys(virtualKeys.get() or hardwareKeys.get() or axisKeys.get())
                 val t = touch.get()
                 if (t != lastTouch) {
@@ -183,12 +196,31 @@ class EmulationThread(
                     audio.write(samples, 0, n * 2, AudioTrack.WRITE_NON_BLOCKING)
                 }
 
+                val busy = System.nanoTime() - frameStart
+                busyNanos += busy
                 fpsFrames++
                 val sinceFps = System.nanoTime() - fpsStart
                 if (sinceFps >= 1_000_000_000L) {
-                    onFps((fpsFrames * 1_000_000_000L / sinceFps).toInt())
+                    onFps(
+                        (fpsFrames * 1_000_000_000L / sinceFps).toInt(),
+                        busyNanos / 1_000_000f / fpsFrames,
+                    )
                     fpsFrames = 0
+                    busyNanos = 0
                     fpsStart = System.nanoTime()
+                }
+
+                if (boost == null && ++runningFrames == BOOST_AFTER_FRAMES) {
+                    val ids = intArrayOf(Process.myTid()) + NativeCore.workerThreadIds()
+                    boost = createBoost(ids, FRAME_NANOS)
+                    boostSpeed = 1
+                }
+                boost?.let {
+                    if (currentSpeed != boostSpeed && currentSpeed > 0) {
+                        it.setTarget(FRAME_NANOS / currentSpeed)
+                        boostSpeed = currentSpeed
+                    }
+                    it.reportFrame(busy)
                 }
 
                 // Frame pacing: sleep until the next DS frame is due. If we are
@@ -214,6 +246,7 @@ class EmulationThread(
             try {
                 core.flushSave()
             } finally {
+                boost?.close()
                 core.destroy()
                 audio?.release()
             }

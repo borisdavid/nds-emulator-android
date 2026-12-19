@@ -32,6 +32,7 @@ import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.EmulationThread
 import io.github.borisdavid.ndsemu.core.NativeCore
+import io.github.borisdavid.ndsemu.core.PerformanceBoost
 import io.github.borisdavid.ndsemu.core.SaveFiles
 import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.SaveStates
@@ -101,6 +102,10 @@ class EmulatorActivity : Activity() {
     private var fastForwardToggled = false
     private var fastForwardHeld = false
     private var lastFps = 0
+    // Multiplayer: ms per frame spent computing / waiting for the other console.
+    private var lastBusyMs = 0f
+    private var lastWaitMs = -1f
+    private var lastWaitTotal = -1
 
     // Analog triggers reported as axes, turned into L2/R2 presses.
     private var leftTriggerDown = false
@@ -137,7 +142,8 @@ class EmulatorActivity : Activity() {
             },
             onFrame = screenView::drawFrame,
             onError = { message -> runOnUiThread { showError(message) } },
-            onFps = { fps -> runOnUiThread { lastFps = fps; updateStatus() } },
+            onFps = { fps, busyMs -> runOnUiThread { onFps(fps, busyMs) } },
+            createBoost = { ids, target -> PerformanceBoost.create(this, ids, target) },
         )
         controlsView = ControlsView(
             this,
@@ -346,10 +352,28 @@ class EmulatorActivity : Activity() {
         updateStatus()
     }
 
+    private fun onFps(fps: Int, busyMs: Float) {
+        lastFps = fps
+        lastBusyMs = busyMs
+        val total = net?.relay?.stats?.getOrNull(8)
+        lastWaitMs = if (total != null && lastWaitTotal >= 0 && fps > 0) {
+            (total - lastWaitTotal).toFloat() / fps
+        } else {
+            -1f
+        }
+        lastWaitTotal = total ?: -1
+        updateStatus()
+    }
+
     private fun updateStatus() {
         val speed = emulation.speed
         val parts = mutableListOf<String>()
         if ((settings.showFps || net != null) && lastFps > 0) parts += "$lastFps i/s"
+        // In a wireless game: time per image spent emulating (waits included)
+        // and waiting for the other console, to see what slows the game down.
+        if (net != null && lastFps > 0 && lastWaitMs >= 0) {
+            parts += "calc %.0f ms · att. %.0f ms".format((lastBusyMs - lastWaitMs).coerceAtLeast(0f), lastWaitMs)
+        }
         if (speed != 1) parts += if (speed == 0) "» max" else "» ×$speed"
         net?.let { parts += "${it.label} · ${it.players.size.coerceAtLeast(1)} j." }
         controlsView.statusText = parts.takeIf { it.isNotEmpty() }?.joinToString("  ")
@@ -742,6 +766,7 @@ class EmulatorActivity : Activity() {
         parts += "rép. périmées ${s[4]}"
         parts += "attentes vaines ${s[5]}/${s[6]}"
         parts += "jetés ${s[7]}"
+        if (s.size > 8) parts += "attente ${s[8] / 1000} s"
         return getString(R.string.net_diagnostics) + " " + parts.joinToString(" · ")
     }
 
