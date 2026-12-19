@@ -83,6 +83,26 @@ class OnlineSession(
     override var myId = -1
         private set
 
+    /** The room's creator (player 0) hosts it. */
+    override val isHost get() = myId == 0
+
+    @Volatile override var speed = 1
+        private set
+
+    override fun setSpeed(speed: Int) {
+        if (!isHost) return
+        this.speed = speed
+        socket?.send(JSONObject().put("type", "speed").put("speed", speed).toString())
+    }
+
+    // Reader thread.
+    private fun onHostSpeed(value: Int) {
+        val v = value.coerceIn(1, 3)
+        if (isHost || v == speed) return
+        speed = v
+        main.post { if (!closed) listener.onSpeed(this, v) }
+    }
+
     init {
         relay.setTimeoutMs(timeoutMs)
         val base = webSocketBase(serverUrl)
@@ -146,6 +166,7 @@ class OnlineSession(
                         myId = msg.optInt("id", -1)
                         // Before any game message from the others (same reader thread).
                         relay.setLocalId(myId)
+                        onHostSpeed(msg.optInt("speed", 1))
                     }
                     main.post {
                         if (!closed) {
@@ -154,6 +175,7 @@ class OnlineSession(
                         }
                     }
                 }
+                "speed" -> onHostSpeed(msg.optInt("speed", 1))
                 "error" -> {
                     fail(msg.optString("message", "Erreur du serveur."))
                     webSocket.close(1000, null)

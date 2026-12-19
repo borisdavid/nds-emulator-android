@@ -55,7 +55,22 @@ class LocalSession private constructor(
         host?.sendLocal(data) ?: client?.sendLocal(data)
     }
 
-    val isHost get() = host != null
+    override val isHost get() = host != null
+
+    @Volatile override var speed = 1
+        private set
+
+    override fun setSpeed(speed: Int) {
+        val h = host ?: return
+        this.speed = speed
+        h.setSpeed(speed)
+    }
+
+    private fun onHostSpeed(value: Int) {
+        if (value == speed) return
+        speed = value
+        main.post { if (!closed) listener.onSpeed(this, value) }
+    }
     /** Where the others can reach the host (shown in case they don't find it by themselves). */
     val hostPort get() = host?.port ?: 0
 
@@ -126,6 +141,7 @@ class LocalSession private constructor(
                 },
                 listener = lanListener,
                 onLatency = ::onLatency,
+                onSpeed = { onHostSpeed(it.coerceIn(1, 3)) },
             )
         } catch (e: Exception) {
             fail("Impossible de rejoindre la partie : $e")

@@ -79,7 +79,9 @@
     <string name="local_address">Si la partie n\'apparaît pas chez eux, ils peuvent entrer l\'adresse %1$s.</string>
     <string name="local_leave">Quitter la partie</string>
     <string name="local_left">Tu as quitté la partie.</string>
-    <string name="net_no_fast_forward">Avance rapide impossible pendant le jeu à plusieurs : les consoles doivent tourner à la même vitesse.</string>
+    <string name="net_ff_host_only">Seul l\'hôte de la partie peut accélérer le jeu : toutes les consoles doivent tourner à la même vitesse.</string>
+    <string name="net_host_speed">L\'hôte a accéléré la partie (×%1$d)</string>
+    <string name="net_host_speed_normal">L\'hôte a remis la vitesse normale</string>
     <string name="settings_fast_sync">Synchro rapide à plusieurs (expérimental)</string>
     <string name="settings_fast_sync_note">Sur la console qui rejoint, répond à l\'autre dès que son message arrive au lieu d\'attendre l\'image suivante : plus d\'images/s pendant le jeu à plusieurs. Désactive-le si la connexion échoue.</string>
     <string name="net_diagnostics">Diagnostic :</string>

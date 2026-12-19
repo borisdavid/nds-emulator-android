@@ -15,9 +15,13 @@
  *   [3][0xFF]         my game turned its wireless off
  * server -> phone: the same, with byte 1 replaced by the sender's number, and
  *   [4][id]           player <id> left
+ * Text (JSON), phone -> server:
+ *   {"type":"speed","speed":N}  only from player 0 (the room's creator, its
+ *                               host): every console runs N times faster
  * Text (JSON), server -> phone:
- *   {"type":"welcome","id":N,"room":"CODE","players":[{id,name,game}]}
+ *   {"type":"welcome","id":N,"room":"CODE","players":[{id,name,game}],"speed":N}
  *   {"type":"players","players":[...]}   someone joined or left
+ *   {"type":"speed","speed":N}           the host changed the game speed
  */
 
 import { DurableObject } from "cloudflare:workers";
@@ -97,6 +101,11 @@ export class Room extends DurableObject {
     }
   }
 
+  // The game speed chosen by the host (player 0), kept with its socket.
+  hostSpeed() {
+    return this.players().get(0)?.deserializeAttachment()?.speed || 1;
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const code = decodeURIComponent(url.pathname.split("/").pop()).toUpperCase();
@@ -119,7 +128,7 @@ export class Room extends DurableObject {
     players.set(id, server);
 
     const list = this.playerList();
-    server.send(JSON.stringify({ type: "welcome", id, room: code, players: list }));
+    server.send(JSON.stringify({ type: "welcome", id, room: code, players: list, speed: this.hostSpeed() }));
     // Whose game already has its wireless on.
     for (const [otherId, ws] of players) {
       if (otherId !== id && ws.deserializeAttachment().wireless) {
@@ -132,9 +141,22 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws, message) {
-    if (typeof message === "string") return;
     const info = ws.deserializeAttachment();
     if (!info) return;
+    if (typeof message === "string") {
+      let msg;
+      try {
+        msg = JSON.parse(message);
+      } catch {
+        return;
+      }
+      if (msg?.type === "speed" && info.id === 0) {
+        const speed = Math.min(3, Math.max(1, Math.floor(Number(msg.speed)) || 1));
+        ws.serializeAttachment({ ...info, speed });
+        this.sendAll(JSON.stringify({ type: "speed", speed }), 0);
+      }
+      return;
+    }
     const data = new Uint8Array(message);
     if (data.length < 2) return;
 
@@ -166,6 +188,8 @@ export class Room extends DurableObject {
     if (!info || this.players().get(info.id) !== ws) return;
     this.players().delete(info.id);
     this.sendAll(new Uint8Array([MSG_LEFT, info.id]));
+    // Without its host, the party goes back to normal speed.
+    if (info.id === 0 && info.speed > 1) this.sendAll(JSON.stringify({ type: "speed", speed: 1 }));
     this.sendAll(JSON.stringify({ type: "players", players: this.playerList() }));
   }
 
