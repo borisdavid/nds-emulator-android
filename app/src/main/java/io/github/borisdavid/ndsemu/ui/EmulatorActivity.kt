@@ -158,7 +158,8 @@ class EmulatorActivity : Activity() {
             onRelease = emulation::releaseTouch,
             onMenu = ::showMenu,
             onFastForward = {
-                if (net != null) toast(getString(R.string.net_no_fast_forward))
+                val session = net
+                if (session != null && !session.isHost) toast(getString(R.string.net_ff_host_only))
                 else fastForwardToggled = !fastForwardToggled
                 updateSpeed()
             },
@@ -351,10 +352,19 @@ class EmulatorActivity : Activity() {
     }
 
     private fun updateSpeed() {
-        // Both consoles must run at the same speed for the DS wireless.
-        val ff = (fastForwardToggled || fastForwardHeld) && net == null
-        emulation.speed = if (ff) settings.fastForwardSpeed else 1
-        controlsView.fastForwardOn = ff
+        val session = net
+        val wanted = fastForwardToggled || fastForwardHeld
+        val speed = when {
+            session == null -> if (wanted) settings.fastForwardSpeed else 1
+            // Every console of a party must run at the same speed for the DS
+            // wireless: the host chooses it (×2 or ×3, never "max", which
+            // depends on each phone) and the others follow.
+            session.isHost -> (if (wanted) settings.fastForwardSpeed.takeIf { it in 2..3 } ?: 3 else 1)
+                .also { if (it != session.speed) session.setSpeed(it) }
+            else -> session.speed
+        }
+        emulation.speed = speed
+        controlsView.fastForwardOn = speed != 1
         updateStatus()
     }
 
@@ -719,6 +729,12 @@ class EmulatorActivity : Activity() {
                 updateStatus()
             }
 
+            override fun onSpeed(session: NetSession, speed: Int) {
+                if (session !== net) return
+                updateSpeed()
+                toast(if (speed > 1) getString(R.string.net_host_speed, speed) else getString(R.string.net_host_speed_normal))
+            }
+
             override fun onClosed(session: NetSession, reason: String) {
                 if (session !== net) return
                 leaveNet()
@@ -764,7 +780,9 @@ class EmulatorActivity : Activity() {
             core.attachRelay(null)
             session.relay.destroy()
         }
-        updateStatus()
+        // A party's speed ends with it.
+        fastForwardToggled = false
+        updateSpeed()
         updateBackgroundService()
     }
 

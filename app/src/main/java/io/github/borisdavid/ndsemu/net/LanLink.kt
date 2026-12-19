@@ -33,7 +33,7 @@ import java.security.SecureRandom
  */
 object Lan {
     /** Bumped when the messages change; other versions are refused. */
-    const val PROTOCOL = 1
+    const val PROTOCOL = 2
     /** The host's game port (another one is taken if it is busy). */
     const val GAME_PORT = 47820
     /** Where hosts answer "who is there?" broadcasts. */
@@ -60,6 +60,7 @@ object Lan {
     internal const val PROBE = 0x16    // either way: [time: 4], answered at once with
     internal const val ECHO = 0x17     //   [time: 4] (the same), to measure the delay
     internal const val AWAKE = 0x18    // either way, every few ms: keeps the Wi-Fi awake (see KeepAwake)
+    internal const val SPEED = 0x19    // host -> all, on change and every second: [speed]
     internal const val DISCOVER = 0x20 // anyone -> broadcast: [proto]
     internal const val ANNOUNCE = 0x21 // host -> asker: [proto][port: 2][players][name][game]
     internal const val MAGIC = 0x5A
@@ -304,6 +305,7 @@ class LanHost(
     private val lock = Object()
     private val peers = HashMap<Int, Peer>()
     private var hostWireless = false
+    private var speed = 1
     @Volatile private var running = true
 
     private val threads = listOfNotNull(
@@ -339,6 +341,25 @@ class LanHost(
             }
         }
     }
+
+    /**
+     * Makes every console of the party run at [value] times the normal
+     * speed. Repeated every second, so a lost datagram is soon repaired.
+     */
+    fun setSpeed(value: Int) {
+        synchronized(lock) { speed = value }
+        // Android forbids network calls on the main thread.
+        offMainThread {
+            synchronized(lock) {
+                if (!running) return@synchronized
+                val msg = speedMessage()
+                repeat(2) { sendToPeers(msg, except = -1) }
+            }
+        }
+    }
+
+    // Must hold lock.
+    private fun speedMessage() = control(Lan.SPEED).byte(speed).bytes()
 
     fun close() {
         if (!running) return
@@ -424,6 +445,7 @@ class LanHost(
                 changed = true
             }
             sendToPeers(rosterMessage(Lan.ROSTER), except = -1)
+            sendToPeers(speedMessage(), except = -1)
             sendToPeers(control(Lan.PROBE).int(Lan.nowMs()).bytes(), except = -1)
         }
         if (changed) listener.onPlayers(players())
@@ -534,6 +556,7 @@ class LanHost(
             }
             peers[id] = Peer(id, from, token, name, game, now)
             send(rosterMessage(Lan.WELCOME, id), from)
+            if (speed != 1) send(speedMessage(), from)
             // Who already has the DS wireless on.
             if (hostWireless) send(byteArrayOf(Lan.MSG_BEGIN.toByte(), 0), from)
             for (o in peers.values) if (o.id != id && o.wireless) send(byteArrayOf(Lan.MSG_BEGIN.toByte(), o.id.toByte()), from)
@@ -582,6 +605,8 @@ class LanClient(
     private val listener: LanListener,
     /** The worst recent round trip to the host, in ms. */
     private val onLatency: (Int) -> Unit = {},
+    /** The host changed the game speed (network thread, possibly repeated). */
+    private val onSpeed: (Int) -> Unit = {},
 ) {
     private val rtt = RttTracker()
     private val hostAddress = InetSocketAddress(host, port)
@@ -713,6 +738,7 @@ class LanClient(
                     }
                     Lan.PROBE -> send(control(Lan.ECHO).int(r.int()).bytes())
                     Lan.ECHO -> onLatency(rtt.add(Lan.nowMs() - r.int()))
+                    Lan.SPEED -> if (myId >= 0) onSpeed(r.byte())
                     Lan.ROSTER -> if (myId >= 0) {
                         val (list, mask) = r.roster()
                         roster(list, mask)

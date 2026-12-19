@@ -72,6 +72,21 @@ for (let i = 0; i < 200; i++) {
 }
 console.log(`average round trip through the relay: ${((performance.now() - t0) / 200).toFixed(2)} ms`);
 
+// Game speed: only the host (player 0) sets it, everyone follows.
+b.send(JSON.stringify({ type: "speed", speed: 3 }));
+a.send(JSON.stringify({ type: "speed", speed: 2 }));
+assert.deepEqual(await b.next(), { type: "speed", speed: 2 }, "Bob follows the host's speed");
+const c = await connect("name=Carol&game=Pokemon");
+const welcomeC = await c.next();
+assert.equal(welcomeC.speed, 2, "a newcomer gets the current speed");
+assert.equal((await a.next()).type, "players");
+assert.equal((await b.next()).type, "players");
+c.close();
+assert.deepEqual(await a.next(), [4, 2]);
+assert.equal((await a.next()).type, "players");
+assert.deepEqual(await b.next(), [4, 2]);
+assert.equal((await b.next()).type, "players");
+
 b.close();
 assert.deepEqual(await a.next(), [4, 1], "Alice learns that Bob left");
 assert.equal((await a.next()).players.length, 1);

@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Local play between three "phones" on this computer (loopback): one host,
@@ -73,7 +74,12 @@ class LanLinkTest {
     private fun startHost(relay: FakeRelay) =
         LanHost("Hôte", "Jeu", relay::deliver, relay.listener, port = 0).also { h -> toClose += { h.close() } }
 
-    private fun join(host: LanHost, relay: FakeRelay, name: String): Pair<LanClient, () -> Int> {
+    private fun join(
+        host: LanHost,
+        relay: FakeRelay,
+        name: String,
+        onSpeed: (Int) -> Unit = {},
+    ): Pair<LanClient, () -> Int> {
         var id = -1
         val c = LanClient(
             InetAddress.getLoopbackAddress(), host.port, name, "Jeu",
@@ -81,11 +87,27 @@ class LanLinkTest {
             connectedMask = { relay.mask },
             onJoined = { id = it },
             listener = relay.listener,
+            onSpeed = onSpeed,
         )
         toClose += { c.close() }
         c.start()
         waitFor("$name joins") { id >= 0 }
         return c to { id }
+    }
+
+    @Test
+    fun joinersFollowTheHostSpeed() {
+        val host = startHost(FakeRelay())
+        val aSpeed = AtomicInteger(1)
+        join(host, FakeRelay(), "A", onSpeed = aSpeed::set)
+        host.setSpeed(3)
+        waitFor("A runs at x3") { aSpeed.get() == 3 }
+        // Someone joining an accelerated party gets the speed at once.
+        val bSpeed = AtomicInteger(1)
+        join(host, FakeRelay(), "B", onSpeed = bSpeed::set)
+        waitFor("B runs at x3", timeoutMs = 500) { bSpeed.get() == 3 }
+        host.setSpeed(1)
+        waitFor("back to normal") { aSpeed.get() == 1 && bSpeed.get() == 1 }
     }
 
     @Test
