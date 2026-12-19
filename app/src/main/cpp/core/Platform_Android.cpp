@@ -22,8 +22,13 @@
 #include <string>
 #include <thread>
 
+#include <algorithm>
+#include <vector>
+
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #ifdef __ANDROID__
@@ -34,6 +39,7 @@
 #include "SPI_Firmware.h"
 #include "EmulatorCore.h"
 #include "PlatformPaths.h"
+#include "WorkerThreads.h"
 
 using namespace melonDS;
 using ndsemu::EmulatorCore;
@@ -52,8 +58,21 @@ ndsemu::MultiplayerBackend* MP(void* userdata)
 }
 }
 
+namespace
+{
+// Threads melonDS started (see Thread_Create).
+std::mutex WorkerLock;
+std::vector<int> Workers;
+}
+
 namespace ndsemu
 {
+std::vector<int> WorkerThreadIds()
+{
+    std::lock_guard<std::mutex> guard(WorkerLock);
+    return Workers;
+}
+
 void SetDataDirectory(const std::string& dir)
 {
     std::lock_guard<std::mutex> lock(DataDirLock);
@@ -230,7 +249,20 @@ void Log(LogLevel level, const char* fmt, ...)
 
 Thread* Thread_Create(std::function<void()> func)
 {
-    return reinterpret_cast<Thread*>(new std::thread(std::move(func)));
+    // melonDS's own threads (the 3D renderer) do as much work per frame as
+    // the emulation thread: give them the same high priority, and remember
+    // their ids so the app can ask Android to keep their CPU fast.
+    return reinterpret_cast<Thread*>(new std::thread([func = std::move(func)]() {
+        int tid = (int)syscall(SYS_gettid);
+        setpriority(PRIO_PROCESS, tid, -8);
+        {
+            std::lock_guard<std::mutex> guard(WorkerLock);
+            Workers.push_back(tid);
+        }
+        func();
+        std::lock_guard<std::mutex> guard(WorkerLock);
+        Workers.erase(std::remove(Workers.begin(), Workers.end(), tid), Workers.end());
+    }));
 }
 
 void Thread_Free(Thread* thread)

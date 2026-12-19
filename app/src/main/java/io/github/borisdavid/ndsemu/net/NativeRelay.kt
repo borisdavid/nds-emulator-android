@@ -42,9 +42,10 @@ class NativeRelay(private val onSend: (ByteArray) -> Unit) {
     /**
      * Counters for diagnostics: frames out, frames in, CMDs in, replies in,
      * stale replies, reply timeouts (host side), host timeouts (client side),
-     * frames dropped for waiting too long.
+     * frames dropped for waiting too long, total ms the emulation waited for
+     * the other consoles.
      */
-    val stats: IntArray get() = if (handle != 0L) nativeStats(handle) else IntArray(8)
+    val stats: IntArray get() = if (handle != 0L) nativeStats(handle) else IntArray(9)
 
     fun receive(data: ByteArray) {
         if (handle != 0L) nativeReceive(handle, data)

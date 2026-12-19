@@ -34,6 +34,11 @@ class NativeCore private constructor() {
         ): NativeCore = NativeCore().apply {
             handle = nativeCreate(dataDir, useJit, sampleRate, macSuffix, nickname, language, threaded3D)
         }
+
+        /** Kernel thread ids of the emulator's own helper threads (threaded 3D renderer). */
+        fun workerThreadIds(): IntArray = nativeWorkerThreadIds() ?: IntArray(0)
+
+        @JvmStatic private external fun nativeWorkerThreadIds(): IntArray?
     }
 
     /** Takes ownership of [fd]. Returns null on success, or an error message. */

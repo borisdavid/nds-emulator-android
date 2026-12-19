@@ -73,6 +73,7 @@ public:
         Stat_ReplyTimeouts,  // host waited for a reply that never came
         Stat_HostTimeouts,   // client waited for the host that never came
         Stat_Dropped,        // frames that waited too long in the queue
+        Stat_WaitMs,         // total time the emulation spent waiting for the others
         Stat_Count
     };
     void GetStats(int* out);
@@ -118,6 +119,8 @@ private:
     std::chrono::milliseconds Timeout {120};
     std::chrono::milliseconds StaleAfter {50};
     int Stats[Stat_Count] = {};
+    // Time spent blocked in RecvReplies/RecvHostPacket (Stat_WaitMs).
+    Clock::duration Waited {};
 
     int SendFrame(u8 kind, u16 aid, const u8* data, int len, u64 timestamp);
     void SendControl(u8 type);

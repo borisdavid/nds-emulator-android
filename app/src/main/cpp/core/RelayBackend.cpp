@@ -70,6 +70,7 @@ void RelayBackend::SetStaleMs(int ms)
 void RelayBackend::GetStats(int* out)
 {
     std::lock_guard<std::mutex> guard(Lock);
+    Stats[Stat_WaitMs] = (int)std::chrono::duration_cast<std::chrono::milliseconds>(Waited).count();
     for (int i = 0; i < Stat_Count; i++) out[i] = Stats[i];
 }
 
@@ -179,7 +180,10 @@ int RelayBackend::RecvPacketGeneric(u8* data, bool block, u64* timestamp)
         DropStale(Clock::now());
         if (!Packets.empty()) break;
         if (!block) return 0;
-        if (Arrived.wait_until(guard, deadline) == std::cv_status::timeout)
+        auto before = Clock::now();
+        auto status = Arrived.wait_until(guard, deadline);
+        Waited += Clock::now() - before;
+        if (status == std::cv_status::timeout)
         {
             DropStale(Clock::now());
             if (Packets.empty())
@@ -281,7 +285,10 @@ u16 RelayBackend::RecvReplies(u8* data, u64 timestamp, u16 aidmask)
     {
         while (Replies.empty())
         {
-            if (Arrived.wait_until(guard, deadline) == std::cv_status::timeout && Replies.empty())
+            auto before = Clock::now();
+            auto status = Arrived.wait_until(guard, deadline);
+            Waited += Clock::now() - before;
+            if (status == std::cv_status::timeout && Replies.empty())
             {
                 Stats[Stat_ReplyTimeouts]++;
                 return ret;

@@ -25,6 +25,7 @@
 #include "EmulatorCore.h"
 #include "PlatformPaths.h"
 #include "RelayBackend.h"
+#include "WorkerThreads.h"
 
 using namespace ndsemu;
 
@@ -229,6 +230,15 @@ JNIEXPORT void JNICALL JNI_FN(nativeAttachRelay)(JNIEnv*, jobject, jlong handle,
 {
     auto* r = RelayFromHandle(relay);
     FromHandle(handle)->SetMultiplayerBackend(r ? r->Backend : nullptr);
+}
+
+JNIEXPORT jintArray JNICALL JNI_FN(nativeWorkerThreadIds)(JNIEnv* env, jclass)
+{
+    std::vector<int> ids = ndsemu::WorkerThreadIds();
+    jintArray out = env->NewIntArray((jsize)ids.size());
+    if (out && !ids.empty())
+        env->SetIntArrayRegion(out, 0, (jsize)ids.size(), reinterpret_cast<const jint*>(ids.data()));
+    return out;
 }
 
 #define RELAY_FN(name) Java_io_github_borisdavid_ndsemu_net_NativeRelay_##name
