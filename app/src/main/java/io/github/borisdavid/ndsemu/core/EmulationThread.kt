@@ -63,6 +63,17 @@ class EmulationThread(
     fun setTouch(x: Int, y: Int) = touch.set((x shl 16) or (y and 0xFFFF))
     fun releaseTouch() = touch.set(-1)
 
+    /** Lets go of every button and the touch screen (the game went to the background). */
+    fun releaseAllInput() {
+        virtualKeys.set(0)
+        hardwareKeys.set(0)
+        axisKeys.set(0)
+        touch.set(-1)
+    }
+
+    /** Silences the game without pausing it (it runs in the background). */
+    @Volatile var muted = false
+
     /** 1 = normal speed, N = N times faster, 0 = as fast as the phone can. */
     @Volatile var speed = 1
 
@@ -132,6 +143,7 @@ class EmulationThread(
         var runningFrames = 0
         var boost: PerformanceBoost? = null
         var boostSpeed = 1
+        var wasMuted = false
 
         try {
             audio?.play()
@@ -192,6 +204,10 @@ class EmulationThread(
                 // While fast-forwarding, the extra sound simply doesn't fit in
                 // the buffer and is dropped (non-blocking write).
                 val n = core.readAudio(samples)
+                if (muted != wasMuted) {
+                    wasMuted = muted
+                    audio?.setVolume(if (wasMuted) 0f else 1f)
+                }
                 if (n > 0 && audio != null) {
                     audio.write(samples, 0, n * 2, AudioTrack.WRITE_NON_BLOCKING)
                 }

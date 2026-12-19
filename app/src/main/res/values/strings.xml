@@ -137,6 +137,11 @@
     <string name="settings_configure_gamepad">Configurer les boutons de la manette</string>
     <string name="settings_ff_speed">Vitesse de l\'avance rapide</string>
     <string name="settings_jit">Recompilateur JIT (plus rapide, désactiver en cas de plantage)</string>
+    <string name="settings_background">Le jeu continue quand tu changes d\'appli</string>
+    <string name="settings_background_note">Le jeu tourne en fond, sans le son, avec une notification « Partie en cours » : la connexion avec les autres joueurs ne coupe pas. Touche la notification pour revenir au jeu. Consomme de la batterie.</string>
+    <string name="background_channel">Partie en cours</string>
+    <string name="background_text">Le jeu continue en arrière-plan. Touche pour y revenir.</string>
+    <string name="background_text_multi">Partie à plusieurs en cours : la connexion reste active. Touche pour revenir au jeu.</string>
     <string name="settings_threaded_3d">Rendu 3D sur un second cœur (plus rapide)</string>
     <string name="settings_nickname">Pseudo sur la console</string>
     <string name="settings_restart_note">Les réglages d\'émulation s\'appliquent au prochain lancement d\'un jeu.</string>
