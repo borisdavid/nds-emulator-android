@@ -7,6 +7,8 @@ package io.github.borisdavid.ndsemu.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
@@ -30,6 +32,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
+import io.github.borisdavid.ndsemu.core.BackgroundGameService
 import io.github.borisdavid.ndsemu.core.EmulationThread
 import io.github.borisdavid.ndsemu.core.NativeCore
 import io.github.borisdavid.ndsemu.core.PerformanceBoost
@@ -97,6 +100,9 @@ class EmulatorActivity : Activity() {
     private var viewHeight = 0
     private var romLoaded = false
     private var menuOpen = false
+    // The game is hidden (another app, screen off) but keeps running.
+    private var inBackground = false
+    private var notificationsAsked = false
 
     // Fast-forward: toggled by the on-screen button, or held on a gamepad.
     private var fastForwardToggled = false
@@ -397,27 +403,81 @@ class EmulatorActivity : Activity() {
 
     // ---- Lifecycle ----
 
+    /**
+     * Whether the game goes on when it is hidden (another app, screen off):
+     * always during a game with other players, so that the connection holds
+     * (unless turned off in the settings).
+     */
+    private fun runsInBackground(): Boolean = when (settings.backgroundMode) {
+        1 -> true
+        2 -> false
+        else -> net != null
+    }
+
+    /**
+     * Starts or stops the service that keeps the app alive in the background.
+     * It is started while the game is on screen: Android doesn't allow
+     * starting it once the app is hidden.
+     */
+    private fun updateBackgroundService() {
+        if (!::emulation.isInitialized || isFinishing) return
+        if (runsInBackground()) {
+            BackgroundGameService.start(this, gameTitle, multiplayer = net != null)
+        } else {
+            BackgroundGameService.stop(this)
+            // A party ended while hidden: pause as usual until the game is back.
+            if (inBackground) emulation.setPaused(true)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!::emulation.isInitialized) return
+        if (inBackground) {
+            inBackground = false
+            emulation.muted = false
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (!::emulation.isInitialized) return
         // Coming back from the settings screen.
         applySettings()
         if (!menuOpen) emulation.setPaused(false)
+        updateBackgroundService()
     }
 
     override fun onPause() {
-        // Pausing also writes the save file to disk.
-        if (::emulation.isInitialized) emulation.setPaused(true)
+        if (::emulation.isInitialized) {
+            if (runsInBackground()) {
+                // Goes on behind the other app: only write the save file.
+                emulation.post { it.flushSave() }
+            } else {
+                // Pausing also writes the save file to disk.
+                emulation.setPaused(true)
+            }
+        }
         super.onPause()
     }
 
     override fun onStop() {
-        // Leaving the game (home button, quit, phone call...): keep a snapshot
-        // to resume exactly here next time.
         if (::emulation.isInitialized && romLoaded) {
+            val background = runsInBackground() && !isFinishing
+            if (background) {
+                inBackground = true
+                emulation.muted = true
+                // Buttons held when leaving would stay pressed.
+                emulation.releaseAllInput()
+                controlsView.releaseAll()
+            }
+            // Leaving the game (home button, quit, phone call...): keep a snapshot
+            // to resume exactly here next time. Not during a game with others:
+            // saving a snapshot holds the console long enough to break the link.
             val path = states.autoFile.absolutePath
+            val snapshot = !(background && net != null)
             emulation.post {
-                it.saveState(path)
+                if (snapshot) it.saveState(path)
                 it.flushSave()
                 // Copy this game's saves out of the app folder, safe from an uninstall.
                 saveFolder.syncGame(romName)
@@ -429,6 +489,7 @@ class EmulatorActivity : Activity() {
     override fun onDestroy() {
         if (::emulation.isInitialized) {
             leaveNet()
+            BackgroundGameService.stop(this)
             emulation.stopAndJoin()
             // The save file is written one last time when the emulator stops.
             if (romLoaded) Thread({ saveFolder.syncGame(romName) }, "SaveFolder").start()
@@ -679,6 +740,17 @@ class EmulatorActivity : Activity() {
         emulation.post { it.attachRelay(session.relay) }
         message?.let { toast(it) }
         updateSpeed()
+        updateBackgroundService()
+        askNotificationPermission()
+    }
+
+    /** The "game in progress" notification needs this permission since Android 13. */
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notificationsAsked) return
+        if (settings.backgroundMode == 2) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        notificationsAsked = true
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     private fun leaveNet() {
@@ -693,6 +765,7 @@ class EmulatorActivity : Activity() {
             session.relay.destroy()
         }
         updateStatus()
+        updateBackgroundService()
     }
 
     private fun showRoom(session: NetSession) {

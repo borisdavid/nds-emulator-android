@@ -43,6 +43,15 @@ class Settings(context: Context) {
         get() = int("ff_speed", 3)
         set(value) = putInt("ff_speed", value)
 
+    /**
+     * When switching to another app: 0 = the game goes on only during a
+     * game with other players (so the connection holds), 1 = always goes on,
+     * 2 = always paused.
+     */
+    var backgroundMode: Int
+        get() = int("background_mode", 0)
+        set(value) = putInt("background_mode", value)
+
     var nickname: String
         get() = prefs.getString("nickname", "Joueur") ?: "Joueur"
         set(value) = prefs.edit().putString("nickname", value).apply()

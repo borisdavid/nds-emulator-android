@@ -197,6 +197,13 @@ class ControlsView(
         }
     }
 
+    /** Forgets the fingers on the screen (the game went to the background). */
+    fun releaseAll() {
+        currentKeys = 0
+        stylusPointer = -1
+        invalidate()
+    }
+
     fun setScreenLayout(value: ScreenLayout) {
         layout = value
         placeControls(value)

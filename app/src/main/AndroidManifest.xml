@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Keep the game (and its wireless connection) running when switching
+         to another app: a foreground service with its notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Bluetooth gamepads appear as regular input devices: no permission needed. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -45,5 +51,10 @@
         <activity
             android:name=".ui.GamepadActivity"
             android:exported="false" />
+
+        <service
+            android:name=".core.BackgroundGameService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
     </application>
 </manifest>

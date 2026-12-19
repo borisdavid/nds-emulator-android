@@ -124,6 +124,10 @@ class SettingsActivity : Activity() {
         val speeds = listOf(2, 3, 4, 0)
         choice(R.string.settings_ff_speed, speeds.map { if (it == 0) "Maximum" else "×$it" },
             { speeds.indexOf(settings.fastForwardSpeed).coerceAtLeast(0) }, { settings.fastForwardSpeed = speeds[it] })
+        choice(R.string.settings_background,
+            listOf("Seulement en jeu à plusieurs", "Toujours", "Jamais (pause)"),
+            { settings.backgroundMode }, { settings.backgroundMode = it })
+        note(R.string.settings_background_note)
         check(R.string.settings_jit, { settings.useJit }, { settings.useJit = it })
         check(R.string.settings_threaded_3d, { settings.threaded3D }, { settings.threaded3D = it })
         label(R.string.settings_nickname)
