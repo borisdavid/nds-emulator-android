@@ -75,10 +75,24 @@ class SaveStatesTest {
     }
 
     @Test
+    fun undoFileIsReplacedOnlyOnceTheLoadHasWorked() {
+        states.pendingUndoFile.writeText("first")
+        assertTrue(states.commitUndo(1000))
+        // The next load fails: its copy is dropped, the previous one stays.
+        states.pendingUndoFile.writeText("second")
+        states.pendingUndoFile.delete()
+        assertEquals("first", states.undoFile.readText())
+        assertEquals(1000L, states.savedAt(states.undoFile))
+        // Never mistaken for a quick save.
+        assertNull(states.latestQuickFile())
+    }
+
+    @Test
     fun everyFileIsCopiedOutOfTheApp() {
         for (i in 1..3) quickSave("$i", 1000L * i)
         states.playFile.writeText("")
         states.autoFile.writeText("")
+        states.undoFile.writeText("")
         for (i in 1..SaveStates.SLOTS) states.slotFile(i).writeText("")
         val copied = SaveFiles.gameFileNames("Mario Kart DS.nds")["states"]!!
         assertEquals(copied.toSet(), folder.root.listFiles()!!.map(File::getName).toSet())

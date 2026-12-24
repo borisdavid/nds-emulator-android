@@ -12,6 +12,7 @@ import android.os.Build
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputFilter
 import android.text.InputType
 import android.view.InputDevice
@@ -65,6 +66,8 @@ class EmulatorActivity : Activity() {
         const val EXTRA_ROM_URI = "rom_uri"
         const val EXTRA_ROM_NAME = "rom_name"
         private const val AUTO_SAVE_TICK_MS = 5000L
+        /** How long the undo button stays after a load. Loads this close together are undone as one. */
+        private const val UNDO_MS = 10_000L
     }
 
     private lateinit var settings: Settings
@@ -145,6 +148,12 @@ class EmulatorActivity : Activity() {
     private var editPortrait = true
     private lateinit var editBar: LinearLayout
 
+    // Shown for a moment after loading a state, in case it was a mistake.
+    private lateinit var undoButton: Button
+    private val hideUndo = Runnable { undoButton.visibility = View.GONE }
+    /** Emulation thread only: when the last load happened, 0 = none to group with. */
+    private var lastLoadAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -209,6 +218,19 @@ class EmulatorActivity : Activity() {
         root.addView(controlsView, FrameLayout.LayoutParams(match, match))
         editBar = makeEditBar()
         root.addView(editBar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ))
+        undoButton = Button(this).apply {
+            setText(R.string.state_undo)
+            isAllCaps = false
+            alpha = 0.85f
+            visibility = View.GONE
+            // Otherwise it would take the gamepad's buttons.
+            isFocusable = false
+            setOnClickListener { undoLoad() }
+        }
+        root.addView(undoButton, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL,
         ))
@@ -321,6 +343,7 @@ class EmulatorActivity : Activity() {
     private fun startEditing() {
         if (viewWidth == 0 || viewHeight == 0) return
         menuOpen = true
+        undoButton.visibility = View.GONE
         emulation.setPaused(true)
         editPortrait = viewHeight >= viewWidth
         val layout = settings.customLayout(editPortrait)
@@ -596,7 +619,7 @@ class EmulatorActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.resume_title)
             .setMessage(getString(message, formatDate(states.savedAt(auto))))
-            .setPositiveButton(R.string.resume_yes) { _, _ -> loadState(auto, quiet = true) }
+            .setPositiveButton(R.string.resume_yes) { _, _ -> loadState(auto, resuming = true) }
             .setNegativeButton(R.string.resume_no, null)
             .setOnDismissListener { resumeAfterDialog() }
             .show()
@@ -626,16 +649,18 @@ class EmulatorActivity : Activity() {
         // Chosen on the emulation thread, after a quick save that is still being written.
         emulation.post { core ->
             val file = states.latestQuickFile()
-            val message = if (file == null) getString(R.string.state_quick_none) else core.loadState(file.absolutePath)
-            runOnUiThread { toast(message ?: getString(R.string.state_loaded)) }
+            if (file == null) runOnUiThread { toast(getString(R.string.state_quick_none)) } else load(core, file)
         }
     }
 
-    /** The quick saves with their labels, newest first. */
+    /** The way back from the last load, then the quick saves, newest first. */
     private fun quickSaveChoices(): List<Pair<String, File>> {
         val names = listOf(R.string.state_quick, R.string.state_quick_previous, R.string.state_quick_oldest)
-        return states.quickSaves().mapIndexed { i, f -> dated(names[i], f) }
+        return undoChoice() + states.quickSaves().mapIndexed { i, f -> dated(names[i], f) }
     }
+
+    private fun undoChoice() =
+        if (states.undoFile.exists()) listOf(dated(R.string.state_before_load, states.undoFile)) else emptyList()
 
     private fun dated(name: Int, file: File) =
         getString(name) + " — " + formatDate(states.savedAt(file)) to file
@@ -656,13 +681,42 @@ class EmulatorActivity : Activity() {
             .show()
     }
 
-    private fun loadState(file: File, quiet: Boolean = false) {
-        val path = file.absolutePath
+    /** Loads a state. [resuming]: the game has just started, there is nothing to go back to. */
+    private fun loadState(file: File, resuming: Boolean = false) {
         emulation.post { core ->
-            val error = core.loadState(path)
-            runOnUiThread {
-                if (error != null) toast(error) else if (!quiet) toast(getString(R.string.state_loaded))
-            }
+            if (resuming) core.loadState(file.absolutePath)?.let { runOnUiThread { toast(it) } }
+            else load(core, file)
+        }
+    }
+
+    private fun undoLoad() {
+        undoButton.visibility = View.GONE
+        loadState(states.undoFile)
+    }
+
+    /**
+     * Emulation thread: loads [file], keeping the current game so that the
+     * load can be undone. Undoing works the same way, so it can be undone too.
+     */
+    private fun load(core: NativeCore, file: File) {
+        val undoing = file == states.undoFile
+        val now = SystemClock.elapsedRealtime()
+        // Pressed again right after a load: keep the game from before the first press.
+        val keepUndo = !undoing && lastLoadAt != 0L && now - lastLoadAt < UNDO_MS
+        val saved = !keepUndo && core.saveState(states.pendingUndoFile.absolutePath) == null
+        val error = core.loadState(file.absolutePath)
+        if (error != null) {
+            states.pendingUndoFile.delete()
+            runOnUiThread { toast(error) }
+            return
+        }
+        val canUndo = keepUndo || (saved && states.commitUndo())
+        lastLoadAt = if (undoing || !canUndo) 0 else now
+        runOnUiThread {
+            toast(getString(if (undoing) R.string.state_undone else R.string.state_loaded))
+            syncHandler.removeCallbacks(hideUndo)
+            undoButton.visibility = if (canUndo && !undoing) View.VISIBLE else View.GONE
+            syncHandler.postDelayed(hideUndo, UNDO_MS)
         }
     }
 
