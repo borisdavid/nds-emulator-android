@@ -22,6 +22,7 @@
 #include "Platform.h"
 #include "SPI_Firmware.h"
 #include "Savestate.h"
+#include "SkipRenderer.h"
 
 using namespace melonDS;
 
@@ -38,6 +39,7 @@ EmulatorCore::EmulatorCore(CoreConfig config) : Config(std::move(config))
 
 EmulatorCore::~EmulatorCore()
 {
+    if (StateWriter.joinable()) StateWriter.join();
     FlushSave(true);
     if (NDS)
         NDS->Stop();
@@ -99,6 +101,10 @@ void EmulatorCore::CreateConsole()
 
     NDS = std::make_unique<melonDS::NDS>(std::move(args), this);
     NDS->SPI.GetPowerMan()->SetBatteryLevelOkay(true);
+    // Software renderer that can skip frames while fast-forwarding.
+    auto renderer = std::make_unique<SkipRenderer>(*NDS);
+    renderer->SetPeriod(RenderPeriod);
+    NDS->GPU.SetRenderer(std::move(renderer));
 
     RendererSettings renderSettings {};
     renderSettings.ScaleFactor = 1;
@@ -328,7 +334,27 @@ static bool WriteWholeFile(const std::string& path, const void* data, size_t len
     return true;
 }
 
-bool EmulatorCore::SaveState(const std::string& path, std::string& error)
+void EmulatorCore::SetRenderPeriod(int period)
+{
+    RenderPeriod = period < 1 ? 1 : period;
+    if (!NDS) return;
+    if (auto* r = dynamic_cast<SkipRenderer*>(&NDS->GPU.GetRenderer()))
+        r->SetPeriod(RenderPeriod);
+}
+
+bool EmulatorCore::LastFrameDrawn() const
+{
+    if (!NDS) return false;
+    auto* r = dynamic_cast<const SkipRenderer*>(&NDS->GPU.GetRenderer());
+    return !r || r->LastFrameDrawn();
+}
+
+bool EmulatorCore::IsJITEnabled() const
+{
+    return NDS && NDS->IsJITEnabled();
+}
+
+bool EmulatorCore::SaveState(const std::string& path, std::string& error, bool background)
 {
     if (!IsRunning())
     {
@@ -342,6 +368,18 @@ bool EmulatorCore::SaveState(const std::string& path, std::string& error)
         return false;
     }
     state.Finish();
+    // One write at a time, in order.
+    if (StateWriter.joinable()) StateWriter.join();
+    if (background)
+    {
+        auto* bytes = static_cast<const u8*>(state.Buffer());
+        std::vector<u8> data(bytes, bytes + state.Length());
+        StateWriter = std::thread([path, data = std::move(data)]() {
+            if (!WriteWholeFile(path, data.data(), data.size()))
+                Platform::Log(Platform::LogLevel::Error, "Cannot write save state %s\n", path.c_str());
+        });
+        return true;
+    }
     if (!WriteWholeFile(path, state.Buffer(), state.Length()))
     {
         error = "Impossible d'écrire le fichier de sauvegarde d'état.";
@@ -352,6 +390,8 @@ bool EmulatorCore::SaveState(const std::string& path, std::string& error)
 
 bool EmulatorCore::LoadState(const std::string& path, std::string& error)
 {
+    // A state still being written in the background may be the one asked for.
+    if (StateWriter.joinable()) StateWriter.join();
     if (!NDS || !NDS->GetNDSCart())
     {
         error = "Aucun jeu en cours.";

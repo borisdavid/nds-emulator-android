@@ -66,8 +66,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK and run the JVM tests (local play)
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Build the APK (release, not debuggable) and run the JVM tests (local play)
+        run: ./gradlew --no-daemon assembleRelease testReleaseUnitTest
       - name: Rename APK with the app version
         id: version
         run: |
@@ -75,7 +75,7 @@ jobs:
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "apk=ds-emulateur-$VERSION.apk" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/debug/app-debug.apk "ds-emulateur-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "ds-emulateur-$VERSION.apk"
       # Read by the app to update itself (update/UpdateSource.kt). It compares
       # versionCode: raise it for the phones to be offered the new version.
       - name: Describe the version for the in-app update
@@ -106,4 +106,4 @@ jobs:
           gh release create dev "$APK" version.json \
             --prerelease --target "$GITHUB_SHA" \
             --title "Version de développement $VERSION" \
-            --notes "Version $VERSION de l'application (APK de debug compilé automatiquement depuis le commit ${GITHUB_SHA::7}). Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."
+            --notes "Version $VERSION de l'application (APK compilé automatiquement depuis le commit ${GITHUB_SHA::7}). Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."

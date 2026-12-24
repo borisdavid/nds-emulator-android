@@ -133,6 +133,7 @@ class SettingsActivity : Activity() {
         note(R.string.settings_background_note)
         check(R.string.settings_jit, { settings.useJit }, { settings.useJit = it })
         check(R.string.settings_threaded_3d, { settings.threaded3D }, { settings.threaded3D = it })
+        check(R.string.settings_frame_skip, { settings.frameSkip }, { settings.frameSkip = it })
         label(R.string.settings_nickname)
         list.addView(EditText(this).apply {
             setText(settings.nickname)

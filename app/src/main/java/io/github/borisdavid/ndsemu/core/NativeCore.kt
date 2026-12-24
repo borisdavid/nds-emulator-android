@@ -58,6 +58,12 @@ class NativeCore private constructor() {
     val isRunning: Boolean get() = handle != 0L && nativeIsRunning(handle)
     fun reset() = nativeReset(handle)
     fun runFrame() = nativeRunFrame(handle)
+    /** Fast-forward: draw only one frame out of [period] (1 = all). */
+    fun setRenderPeriod(period: Int) = nativeSetRenderPeriod(handle, period)
+    /** Whether the frame just run was drawn (worth showing). */
+    val lastFrameDrawn: Boolean get() = nativeLastFrameDrawn(handle)
+    /** Whether the JIT recompiler is really in use. */
+    val jitEnabled: Boolean get() = nativeIsJitEnabled(handle)
     fun setKeys(mask: Int) = nativeSetKeys(handle, mask)
     fun touch(x: Int, y: Int) = nativeTouch(handle, x, y)
     fun releaseTouch() = nativeReleaseTouch(handle)
@@ -66,7 +72,8 @@ class NativeCore private constructor() {
     fun flushSave() = nativeFlushSave(handle)
 
     /** Both return null on success, or a message for the user. */
-    fun saveState(path: String): String? = nativeSaveState(handle, path)
+    /** [background]: written on another thread, without stopping the game (errors only logged). */
+    fun saveState(path: String, background: Boolean = false): String? = nativeSaveState(handle, path, background)
     fun loadState(path: String): String? = nativeLoadState(handle, path)
 
     /** Replaces the Action Replay codes in use. Returns how many were accepted. */
@@ -97,7 +104,10 @@ class NativeCore private constructor() {
     private external fun nativeCopyFramebuffer(handle: Long, dst: IntArray): Boolean
     private external fun nativeReadAudio(handle: Long, dst: ShortArray): Int
     private external fun nativeFlushSave(handle: Long)
-    private external fun nativeSaveState(handle: Long, path: String): String?
+    private external fun nativeSaveState(handle: Long, path: String, background: Boolean): String?
+    private external fun nativeSetRenderPeriod(handle: Long, period: Int)
+    private external fun nativeLastFrameDrawn(handle: Long): Boolean
+    private external fun nativeIsJitEnabled(handle: Long): Boolean
     private external fun nativeLoadState(handle: Long, path: String): String?
     private external fun nativeSetCheats(handle: Long, codes: Array<IntArray>): Int
     private external fun nativeAttachRelay(handle: Long, relay: Long)

@@ -39,6 +39,8 @@ class EmulationThread(
         private const val FRAME_NANOS = (1_000_000_000.0 / 59.8261).toLong()
         // The 3D renderer thread exists once the game has run a little.
         private const val BOOST_AFTER_FRAMES = 60
+        // "As fast as possible": draw one frame in this many.
+        private const val MAX_SPEED_PERIOD = 4
     }
 
     private val lock = ReentrantLock()
@@ -86,6 +88,13 @@ class EmulationThread(
      */
     @Volatile var lead = 0
 
+    /** Fast-forward leaves undrawn the frames that won't be shown. */
+    @Volatile var frameSkip = true
+
+    /** Whether the JIT recompiler is really in use (known once the game started). */
+    @Volatile var jitActive = false
+        private set
+
     /** Runs [task] on the emulation thread before the next frame. */
     fun post(task: (NativeCore) -> Unit) {
         lock.withLock {
@@ -129,6 +138,7 @@ class EmulationThread(
             return
         }
 
+        var renderPeriod = 1
         val audio = createAudioTrack()
         val pixels = IntArray(NativeCore.FRAMEBUFFER_PIXELS)
         // Up to ~4 frames worth of stereo samples per read.
@@ -154,9 +164,13 @@ class EmulationThread(
                     while (!quit && paused && wasPaused && pendingTasks.isEmpty()) {
                         pausedCondition.await()
                     }
-                    val t = pendingTasks.toList()
-                    pendingTasks.clear()
-                    t
+                    if (pendingTasks.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val t = pendingTasks.toList()
+                        pendingTasks.clear()
+                        t
+                    }
                 }
                 // Tasks posted just before stopping (e.g. the automatic save
                 // state when leaving the game) still run.
@@ -192,11 +206,22 @@ class EmulationThread(
                 }
 
                 val currentSpeed = speed
+                // Fast-forward: frames that won't reach the screen are not
+                // drawn (×3: one in three), most of the work of a frame.
+                val period = when {
+                    !frameSkip || currentSpeed == 1 -> 1
+                    currentSpeed == 0 -> MAX_SPEED_PERIOD
+                    else -> currentSpeed
+                }
+                if (period != renderPeriod) {
+                    core.setRenderPeriod(period)
+                    renderPeriod = period
+                }
                 core.runFrame()
-                // Drawing waits for the display, so when running faster than
-                // the display only show about one frame per refresh.
+                // Only show about one frame per display refresh.
                 val beforePresent = System.nanoTime()
-                if (currentSpeed == 1 || beforePresent - lastPresent >= FRAME_NANOS) {
+                val drawn = period == 1 || core.lastFrameDrawn
+                if (drawn && (currentSpeed == 1 || period > 1 || beforePresent - lastPresent >= FRAME_NANOS)) {
                     if (core.copyFramebuffer(pixels)) onFrame(pixels)
                     lastPresent = beforePresent
                 }
@@ -226,6 +251,7 @@ class EmulationThread(
                     fpsStart = System.nanoTime()
                 }
 
+                if (runningFrames == BOOST_AFTER_FRAMES - 1) jitActive = core.jitEnabled
                 if (boost == null && ++runningFrames == BOOST_AFTER_FRAMES) {
                     val ids = intArrayOf(Process.myTid()) + NativeCore.workerThreadIds()
                     boost = createBoost(ids, FRAME_NANOS)

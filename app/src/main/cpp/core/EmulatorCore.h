@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "types.h"
@@ -115,7 +116,10 @@ public:
     // restores the game's own save memory from the snapshot; the previous
     // save file is kept as <save>.bak. On failure, error is filled and the
     // console is left as it was.
-    bool SaveState(const std::string& path, std::string& error);
+    // background: the file is written on another thread (the snapshot itself
+    // is taken right away), so the game doesn't stop while it is written;
+    // write errors are then only logged.
+    bool SaveState(const std::string& path, std::string& error, bool background = false);
     bool LoadState(const std::string& path, std::string& error);
 
     // Replaces the Action Replay codes run at every frame. Codes that
@@ -129,6 +133,13 @@ public:
     void SetMultiplayerBackend(std::shared_ptr<MultiplayerBackend> backend);
     MultiplayerBackend* GetMultiplayerBackend() const { return Multiplayer.get(); }
     void SetWifiPower(bool on) { WifiOn = on; }
+
+    // Fast-forward: draw only one frame out of period (1 = every frame).
+    void SetRenderPeriod(int period);
+    // Whether the last frame run was drawn (and is worth showing).
+    bool LastFrameDrawn() const;
+    // Whether the JIT recompiler is in use (asked for, and available).
+    bool IsJITEnabled() const;
 
     // Called by the Platform layer.
     void OnSaveWritten(const u8* data, u32 len);
@@ -149,6 +160,9 @@ private:
     u32 FramesSinceSaveWrite = 0;
 
     bool Running = false;
+    int RenderPeriod = 1;
+    // Background save state write (see SaveState).
+    std::thread StateWriter;
 
     void CreateConsole();
     void ApplyCheats();
