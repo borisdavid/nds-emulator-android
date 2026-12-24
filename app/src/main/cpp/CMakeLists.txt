@@ -16,14 +16,9 @@ endif()
 set(BUILD_QT_SDL OFF CACHE BOOL "" FORCE)
 set(ENABLE_OGLRENDERER OFF CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
-# Link-time optimisation (melonDS's own default) for the phone build: a
-# faster emulator core. Off for the desktop test build.
-if (ANDROID)
-    set(ENABLE_LTO_RELEASE ON CACHE BOOL "" FORCE)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
-else()
-    set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
-endif()
+# No link-time optimisation: with CMake 3.22 the NDK toolchain asks for the
+# gold linker, which NDK 27 no longer has.
+set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
 # JIT recompiler: melonDS supports arm64 and x86_64. It can be turned off at
 # runtime from the app settings.
 add_subdirectory("${MELONDS_DIR}" melonDS EXCLUDE_FROM_ALL)
