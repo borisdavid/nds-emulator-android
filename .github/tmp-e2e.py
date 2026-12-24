@@ -29,6 +29,10 @@ def code():
 try:
     print(adb("install", "old.apk", check=True)); assert code() == "19"
     adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+    for _ in range(60):
+        if "1 received" in adb("shell", "ping", "-c1", "-W1", "10.0.2.2"): break
+        time.sleep(1)
+    time.sleep(5)
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", PKG + "/.ui.MainActivity")
     tap(r"Nouvelle version 0\.11\.0 disponible")
