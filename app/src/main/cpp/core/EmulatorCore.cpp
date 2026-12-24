@@ -104,6 +104,7 @@ void EmulatorCore::CreateConsole()
     renderSettings.ScaleFactor = 1;
     renderSettings.Threaded = Config.Threaded3D;
     NDS->GetRenderer().SetRenderSettings(renderSettings);
+    ApplyCheats();
 }
 
 void EmulatorCore::SyncClock()
@@ -393,6 +394,67 @@ bool EmulatorCore::LoadState(const std::string& path, std::string& error)
     Running = true;
     if (!NDS->IsRunning()) NDS->Start();
     return true;
+}
+
+// Far above what real codes do, far below what would slow the game down.
+constexpr u64 MaxCheatWork = 0x100000;
+
+CheatProblem CheckCheat(const std::vector<u32>& code)
+{
+    if (code.empty() || code.size() % 2) return CheatProblem::Incomplete;
+
+    u64 work = 0;   // upper bound of the memory accesses made per frame
+    u64 repeat = 1; // how many times the current line can run (loops)
+    for (size_t i = 0; i < code.size(); i += 2)
+    {
+        u32 op = code[i] >> 24;
+        u32 arg = code[i + 1];
+        u64 cost = 1;
+        switch (op >> 4)
+        {
+        case 0xC:
+            if (op == 0xC0) repeat += arg;
+            else if (op != 0xC5 && op != 0xC6) return CheatProblem::Unsupported;
+            break;
+        case 0xD:
+            if (op > 0xDC) return CheatProblem::Unsupported;
+            break;
+        case 0xE: // followed by arg bytes of data, in whole lines
+            {
+                u64 dataWords = ((u64)arg + 7) / 8 * 2;
+                if (dataWords > code.size() - (i + 2)) return CheatProblem::Incomplete;
+                cost += dataWords * 2;
+                i += dataWords;
+            }
+            break;
+        case 0xF: // copies arg bytes
+            cost += (u64)arg / 4 + 3;
+            break;
+        }
+        // Checked at each line, so these can't overflow.
+        work += repeat * cost;
+        if (work > MaxCheatWork) return CheatProblem::TooHeavy;
+        if (op == 0xD1 || op == 0xD2) repeat = 1;
+    }
+    return CheatProblem::None;
+}
+
+int EmulatorCore::SetCheats(const std::vector<std::vector<u32>>& codes)
+{
+    Cheats.clear();
+    for (const auto& code : codes)
+        if (CheckCheat(code) == CheatProblem::None) Cheats.push_back(code);
+    ApplyCheats();
+    return (int)Cheats.size();
+}
+
+void EmulatorCore::ApplyCheats()
+{
+    if (!NDS) return;
+    std::vector<ARCode> list;
+    for (const auto& code : Cheats)
+        list.push_back(ARCode {nullptr, "", "", true, code});
+    NDS->AREngine.Cheats = std::move(list);
 }
 
 void EmulatorCore::OnStop()

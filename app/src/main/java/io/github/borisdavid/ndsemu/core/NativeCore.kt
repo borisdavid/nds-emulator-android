@@ -38,6 +38,16 @@ class NativeCore private constructor() {
         /** Kernel thread ids of the emulator's own helper threads (threaded 3D renderer). */
         fun workerThreadIds(): IntArray = nativeWorkerThreadIds() ?: IntArray(0)
 
+        /** Results of [checkCheat]; same values as CheatProblem in EmulatorCore.h. */
+        const val CHEAT_OK = 0
+        const val CHEAT_INCOMPLETE = 1
+        const val CHEAT_UNSUPPORTED = 2
+        const val CHEAT_TOO_HEAVY = 3
+
+        /** Whether an Action Replay code can be run. Can be called from any thread. */
+        fun checkCheat(code: IntArray): Int = nativeCheckCheat(code)
+
+        @JvmStatic private external fun nativeCheckCheat(code: IntArray): Int
         @JvmStatic private external fun nativeWorkerThreadIds(): IntArray?
     }
 
@@ -58,6 +68,9 @@ class NativeCore private constructor() {
     /** Both return null on success, or a message for the user. */
     fun saveState(path: String): String? = nativeSaveState(handle, path)
     fun loadState(path: String): String? = nativeLoadState(handle, path)
+
+    /** Replaces the Action Replay codes in use. Returns how many were accepted. */
+    fun setCheats(codes: List<IntArray>): Int = nativeSetCheats(handle, codes.toTypedArray())
 
     /** Plugs online play into the emulated DS wireless; null unplugs it. */
     fun attachRelay(relay: NativeRelay?) = nativeAttachRelay(handle, relay?.handle ?: 0L)
@@ -86,5 +99,6 @@ class NativeCore private constructor() {
     private external fun nativeFlushSave(handle: Long)
     private external fun nativeSaveState(handle: Long, path: String): String?
     private external fun nativeLoadState(handle: Long, path: String): String?
+    private external fun nativeSetCheats(handle: Long, codes: Array<IntArray>): Int
     private external fun nativeAttachRelay(handle: Long, relay: Long)
 }

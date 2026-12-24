@@ -23,6 +23,7 @@ Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version 
 - **Bibliothèque** : tous les jeux d'un dossier, avec leur icône et leur titre, et les derniers joués en tête.
 - **Écrans** : quatre dispositions (l'un au-dessus de l'autre, côte à côte, un grand et un petit, un seul écran), réglables séparément en portrait et en paysage, et inversion des écrans en un geste.
 - **Sauvegardes d'état** : 5 emplacements, plus une sauvegarde automatique quand tu quittes le jeu, proposée au lancement suivant.
+- **Codes Action Replay** : menu ☰ → « Codes Action Replay » pour coller, activer ou supprimer des codes, jeu par jeu. Ils sont gardés avec les sauvegardes, au format de melonDS (`jeu.mch`), et mis en pause pendant une partie à plusieurs sauf réglage contraire.
 - **Avance rapide** : bouton « » » à l'écran ou gâchette R2, de ×2 à la vitesse maximale.
 - **Boutons à l'écran** : opacité, taille et vibration réglables ; ils se masquent quand une manette est utilisée.
 - **Disposition libre** : menu ☰ → « Déplacer les boutons et les écrans » pour déplacer et redimensionner chaque bouton et chaque écran (glisser, pincer ou −/+), séparément en portrait et en paysage.
@@ -70,10 +71,10 @@ app/src/main/java/io/github/borisdavid/ndsemu/
   net/     NetSession ; OnlineSession (serveur relais) ; LanLink + LocalSession
            (jeu local : hôte = relais, UDP direct, découverte broadcast/mDNS)
   core/    NativeCore (JNI), EmulationThread (boucle à 59,8 i/s, son, avance rapide),
-           Settings, SaveStates
+           Settings, SaveStates, CheatFile
   library/ RomLibrary (recherche des .nds, titre et icône lus dans la bannière)
   ui/      MainActivity (bibliothèque), EmulatorActivity, ScreenLayout, ScreenView,
-           ControlsView, SettingsActivity, GamepadActivity
+           ControlsView, SettingsActivity, GamepadActivity, CheatsActivity
   input/   DsKey, InputMap (boutons de manette -> touches DS ou fonctions)
   net/     OnlineSession (WebSocket vers le relais, salons), NativeRelay (JNI)
 server/                      serveur relais (Cloudflare Worker), voir server/README.md

@@ -37,6 +37,7 @@ class SaveBackupTest {
         assertEquals(listOf("Pokemon Version Noire.sav"), names["saves"])
         assertTrue("Pokemon Version Noire.ml5" in names["states"]!!)
         assertTrue("Pokemon Version Noire.auto.mls" in names["states"]!!)
+        assertEquals(listOf("Pokemon Version Noire.mch"), names["cheats"])
         assertFalse(SaveFiles.isSafeName("a/b"))
     }
 }

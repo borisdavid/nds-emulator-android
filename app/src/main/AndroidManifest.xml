@@ -48,6 +48,12 @@
             android:name=".ui.SettingsActivity"
             android:exported="false" />
 
+        <!-- configChanges: turning the phone must not lose a code being typed. -->
+        <activity
+            android:name=".ui.CheatsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false" />
+
         <activity
             android:name=".ui.GamepadActivity"
             android:exported="false" />
