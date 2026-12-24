@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import io.github.borisdavid.ndsemu.input.DsKey
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -35,6 +36,8 @@ class ControlsView(
     private val onFastForward: () -> Unit,
     private val onQuickSave: () -> Unit,
     private val onQuickLoad: () -> Unit,
+    /** Long press on the quick load button. */
+    private val onQuickLoadChoice: () -> Unit,
     private val onHiddenChanged: (Boolean) -> Unit,
     private val onLayoutEdited: () -> Unit,
 ) : View(context) {
@@ -70,8 +73,8 @@ class ControlsView(
     private val menuButton = Element("menu", Kind.MENU, "☰")
     private val fastForwardButton = Element("ff", Kind.FAST_FORWARD, "»")
     private val hideButton = Element("hide", Kind.HIDE, "🎮")
-    private val quickSaveButton = Element("qsave", Kind.QUICK_SAVE, "Sauv. 1")
-    private val quickLoadButton = Element("qload", Kind.QUICK_LOAD, "Charg. 1")
+    private val quickSaveButton = Element("qsave", Kind.QUICK_SAVE, "Sauv.")
+    private val quickLoadButton = Element("qload", Kind.QUICK_LOAD, "Charg.")
     private val tools = listOf(menuButton, fastForwardButton, hideButton, quickSaveButton, quickLoadButton)
     private val allButtons = keyButtons + dpad + tools
 
@@ -82,6 +85,14 @@ class ControlsView(
     private var layout: ScreenLayout? = null
     private var currentKeys = 0
     private var stylusPointer = -1
+
+    // Quick load acts on release, so that a long press can do something else.
+    private var quickLoadPointer = -1
+    private val quickLoadLongPress = Runnable {
+        quickLoadPointer = -1
+        haptic()
+        onQuickLoadChoice()
+    }
 
     /** Button size, 1.0 = default. */
     var sizeScale = 1f
@@ -201,6 +212,7 @@ class ControlsView(
     fun releaseAll() {
         currentKeys = 0
         stylusPointer = -1
+        cancelQuickLoad()
         invalidate()
     }
 
@@ -216,6 +228,7 @@ class ControlsView(
         editing = true
         selected = null
         dragPointer = -1
+        cancelQuickLoad()
         if (currentKeys != 0) {
             currentKeys = 0
             onKeys(0)
@@ -450,6 +463,11 @@ class ControlsView(
         return mask
     }
 
+    private fun cancelQuickLoad() {
+        quickLoadPointer = -1
+        removeCallbacks(quickLoadLongPress)
+    }
+
     private fun haptic() {
         if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
@@ -471,7 +489,11 @@ class ControlsView(
                     Kind.MENU -> onMenu()
                     Kind.FAST_FORWARD -> onFastForward()
                     Kind.QUICK_SAVE -> onQuickSave()
-                    Kind.QUICK_LOAD -> onQuickLoad()
+                    Kind.QUICK_LOAD -> {
+                        cancelQuickLoad()
+                        quickLoadPointer = event.getPointerId(actionIndex)
+                        postDelayed(quickLoadLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+                    }
                     Kind.HIDE -> {
                         userHidden = !userHidden
                         if (!userHidden) controlsVisible = true
@@ -489,6 +511,15 @@ class ControlsView(
             if (stylusPointer == -1 && keysAt(x, y) == 0 && onTouchscreen) {
                 stylusPointer = event.getPointerId(actionIndex)
             }
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelQuickLoad()
+        } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) &&
+            quickLoadPointer != -1 && event.getPointerId(actionIndex) == quickLoadPointer
+        ) {
+            cancelQuickLoad()
+            onQuickLoad()
         }
 
         // Recompute the full state from every finger still on the screen.

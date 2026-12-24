@@ -81,8 +81,10 @@ object Lan {
 
     /**
      * How long the emulator should wait for the other phones, from the
-     * measured round trip: like melonDS's own LAN mode (25 ms) on a good
-     * network, longer when the Wi-Fi is slow.
+     * typical (median) round trip: like melonDS's own LAN mode (25 ms) on a
+     * good network, longer when the Wi-Fi is slow. Not from the worst one: a
+     * single Wi-Fi hiccup used to make every lost message cost 150 ms for
+     * several seconds.
      */
     fun timeoutForRtt(rttMs: Int) = (rttMs + 15).coerceIn(25, 150)
 
@@ -134,18 +136,23 @@ interface LanListener {
     fun onClosed(reason: String)
 }
 
-/** Round-trip times of the last few probes; reports the worst of them. */
+/** Round-trip times of the last few probes. */
 internal class RttTracker {
     private val samples = IntArray(8) { -1 }
     private var next = 0
 
-    fun add(ms: Int): Int = synchronized(this) {
+    fun add(ms: Int) = synchronized(this) {
         samples[next] = ms.coerceAtLeast(0)
         next = (next + 1) % samples.size
-        worst()
     }
 
     fun worst(): Int = synchronized(this) { samples.max() }
+
+    /** Median of the measured samples, -1 before the first one. */
+    fun typical(): Int = synchronized(this) {
+        val measured = samples.filter { it >= 0 }.sorted()
+        if (measured.isEmpty()) -1 else measured[measured.size / 2]
+    }
 }
 
 // ---- Small binary helpers ----
@@ -276,7 +283,7 @@ class LanHost(
     private val listener: LanListener,
     port: Int = Lan.GAME_PORT,
     /** The worst recent round trip to any phone of the party, in ms. */
-    private val onLatency: (Int) -> Unit = {},
+    private val onLatency: (typicalMs: Int, worstMs: Int) -> Unit = { _, _ -> },
 ) {
     private class Peer(
         val id: Int,
@@ -475,13 +482,13 @@ class LanHost(
                     Lan.AWAKE -> {}
                     Lan.ECHO -> {
                         val rtt = Lan.nowMs() - r.int()
-                        val worst = synchronized(lock) {
+                        val (typical, worst) = synchronized(lock) {
                             val p = peers.values.find { it.address == from } ?: return
                             p.lastSeen = now
                             p.rtt.add(rtt)
-                            peers.values.maxOf { it.rtt.worst() }
+                            peers.values.maxOf { it.rtt.typical() } to peers.values.maxOf { it.rtt.worst() }
                         }
-                        onLatency(worst)
+                        onLatency(typical, worst)
                     }
                     Lan.PING -> {
                         val wireless = r.byte() != 0
@@ -604,7 +611,7 @@ class LanClient(
     private val onJoined: (Int) -> Unit,
     private val listener: LanListener,
     /** The worst recent round trip to the host, in ms. */
-    private val onLatency: (Int) -> Unit = {},
+    private val onLatency: (typicalMs: Int, worstMs: Int) -> Unit = { _, _ -> },
     /** The host changed the game speed (network thread, possibly repeated). */
     private val onSpeed: (Int) -> Unit = {},
 ) {
@@ -737,7 +744,10 @@ class LanClient(
                         roster(list, mask)
                     }
                     Lan.PROBE -> send(control(Lan.ECHO).int(r.int()).bytes())
-                    Lan.ECHO -> onLatency(rtt.add(Lan.nowMs() - r.int()))
+                    Lan.ECHO -> {
+                        rtt.add(Lan.nowMs() - r.int())
+                        onLatency(rtt.typical(), rtt.worst())
+                    }
                     Lan.SPEED -> if (myId >= 0) onSpeed(r.byte())
                     Lan.ROSTER -> if (myId >= 0) {
                         val (list, mask) = r.roster()

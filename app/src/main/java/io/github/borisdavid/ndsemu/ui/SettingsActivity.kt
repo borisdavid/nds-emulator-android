@@ -213,6 +213,10 @@ class SettingsActivity : Activity() {
             }
         })
         note(if (fromGame) R.string.saves_note_in_game else R.string.saves_note)
+        val minutes = listOf(0, 2, 5, 10)
+        choice(R.string.settings_auto_save, minutes.map { if (it == 0) "Jamais" else "Toutes les $it minutes" },
+            { minutes.indexOf(settings.autoSaveMinutes).coerceAtLeast(0) }, { settings.autoSaveMinutes = minutes[it] })
+        note(R.string.settings_auto_save_note)
     }
 
     private fun updateSaveFolderRow() {

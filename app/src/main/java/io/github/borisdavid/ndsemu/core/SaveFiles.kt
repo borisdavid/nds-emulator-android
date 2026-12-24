@@ -10,7 +10,7 @@ import java.io.File
 /**
  * Where the app keeps a player's progress, in Android/data/<app>/files/:
  *  - saves/  the in-game saves (game.sav), written by the game itself;
- *  - states/ the save states (game.ml1 ... game.ml5, game.auto.mls);
+ *  - states/ the save states (see [SaveStates]);
  *  - cheats/ the Action Replay codes (game.mch), see [CheatFile].
  *
  * That folder is deleted when the app is uninstalled, which is why
@@ -40,7 +40,7 @@ object SaveFiles {
         val base = baseName(romName)
         return mapOf(
             "saves" to listOf("$base.sav"),
-            "states" to (1..SaveStates.SLOTS).map { "$base.ml$it" } + "$base.auto.mls",
+            "states" to SaveStates.fileNames(base),
             "cheats" to listOf("$base.mch"),
         )
     }

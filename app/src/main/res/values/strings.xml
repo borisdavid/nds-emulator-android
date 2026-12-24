@@ -45,13 +45,20 @@
     <string name="layout_title_portrait">Disposition en portrait</string>
     <string name="layout_title_landscape">Disposition en paysage</string>
     <string name="state_slot">Emplacement %1$d</string>
-    <string name="state_quick">(rapide)</string>
-    <string name="state_auto">Sortie automatique</string>
+    <string name="state_quick">Rapide</string>
+    <string name="state_quick_previous">Rapide, précédente</string>
+    <string name="state_quick_oldest">Rapide, la plus ancienne</string>
+    <string name="state_quick_title">Revenir à une sauvegarde rapide</string>
+    <string name="state_quick_none">Aucune sauvegarde rapide</string>
+    <string name="state_quick_saved">Sauvegarde rapide enregistrée</string>
+    <string name="state_play">Auto, pendant le jeu</string>
+    <string name="state_auto">Auto, en quittant</string>
     <string name="state_empty">vide</string>
     <string name="state_saved">État sauvegardé (emplacement %1$d)</string>
     <string name="state_loaded">État chargé</string>
     <string name="resume_title">Reprendre la partie ?</string>
     <string name="resume_message">Tu as quitté ce jeu le %1$s. Reprendre exactement là où tu en étais ?</string>
+    <string name="resume_message_play">Dernière sauvegarde automatique : le %1$s. Reprendre à cet endroit ?</string>
     <string name="resume_yes">Reprendre</string>
     <string name="resume_no">Démarrer normalement</string>
 
@@ -199,6 +206,8 @@
     <string name="saves_import_confirm">Les sauvegardes et save states du fichier remplaceront ceux qui ont le même nom sur ce téléphone.</string>
     <string name="saves_import_go">Choisir le fichier</string>
     <string name="saves_note">Les sauvegardes de jeu et les save states sont recopiés automatiquement dans le dossier ci-dessus : ils survivent à une désinstallation. Le .zip sert à les envoyer sur Drive ou vers un autre téléphone.</string>
+    <string name="settings_auto_save">Sauvegarde automatique pendant le jeu</string>
+    <string name="settings_auto_save_note">Elle a son propre emplacement et ne remplace jamais tes sauvegardes. En pause pendant une partie à plusieurs, pour ne pas couper la connexion.</string>
     <string name="saves_note_in_game">Pour importer un .zip, quitte d\'abord le jeu et ouvre les réglages depuis l\'écran d\'accueil.</string>
     <string name="saves_exported">%1$d fichiers exportés</string>
     <string name="saves_imported">%1$d fichiers importés</string>

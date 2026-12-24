@@ -52,6 +52,11 @@ class Settings(context: Context) {
         get() = int("background_mode", 0)
         set(value) = putInt("background_mode", value)
 
+    /** Minutes of play between two automatic save states, 0 = never. */
+    var autoSaveMinutes: Int
+        get() = int("auto_save_minutes", 5)
+        set(value) = putInt("auto_save_minutes", value)
+
     var nickname: String
         get() = prefs.getString("nickname", "Joueur") ?: "Joueur"
         set(value) = prefs.edit().putString("nickname", value).apply()

@@ -12,7 +12,7 @@
 
 Depuis la version 0.2.0, l'APK est toujours signé avec la même clé : les nouvelles versions s'installent par-dessus l'ancienne sans rien perdre. (La version 0.1.0 doit être désinstallée une fois.)
 
-Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.ndsemu/files/saves/`, les sauvegardes d'état dans `.../files/states/` (au format melonDS : `jeu.ml1` à `jeu.ml5`, utilisables aussi dans melonDS sur PC).
+Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.ndsemu/files/saves/`, les sauvegardes d'état dans `.../files/states/` (au format melonDS : `jeu.ml1` à `jeu.ml5` pour les emplacements, `jeu.quick1.mls` à `jeu.quick3.mls` pour les rapides, utilisables aussi dans melonDS sur PC).
 
 **Tes sauvegardes survivent à une désinstallation** : l'appli recopie automatiquement les sauvegardes de jeu et les save states dans un dossier `Sauvegardes DS` à l'intérieur de ton dossier de jeux (ou dans un autre dossier choisi dans Réglages › Sauvegardes). Au lancement d'un jeu, la copie la plus récente est utilisée : après une réinstallation ou sur un nouveau téléphone, il suffit de choisir à nouveau le dossier. Réglages › Sauvegardes permet aussi d'exporter tout dans un seul `.zip` (pour Drive, par exemple) et de le réimporter.
 
@@ -22,13 +22,13 @@ Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version 
 
 - **Bibliothèque** : tous les jeux d'un dossier, avec leur icône et leur titre, et les derniers joués en tête.
 - **Écrans** : quatre dispositions (l'un au-dessus de l'autre, côte à côte, un grand et un petit, un seul écran), réglables séparément en portrait et en paysage, et inversion des écrans en un geste.
-- **Sauvegardes d'état** : 5 emplacements, plus une sauvegarde automatique quand tu quittes le jeu, proposée au lancement suivant.
+- **Sauvegardes d'état** : 5 emplacements, plus deux sauvegardes automatiques séparées : une toutes les 5 minutes de jeu (réglable, en pause pendant une partie à plusieurs) et une quand tu quittes le jeu. La plus récente est proposée au lancement suivant.
 - **Codes Action Replay** : menu ☰ → « Codes Action Replay » pour coller, activer ou supprimer des codes, jeu par jeu. Ils sont gardés avec les sauvegardes, au format de melonDS (`jeu.mch`), et mis en pause pendant une partie à plusieurs sauf réglage contraire.
 - **Avance rapide** : bouton « » » à l'écran ou gâchette R2, de ×2 à la vitesse maximale.
 - **Boutons à l'écran** : opacité, taille et vibration réglables ; ils se masquent quand une manette est utilisée.
 - **Disposition libre** : menu ☰ → « Déplacer les boutons et les écrans » pour déplacer et redimensionner chaque bouton et chaque écran (glisser, pincer ou −/+), séparément en portrait et en paysage.
 - **Mode tactile seul** : le bouton 🎮 masque tous les boutons de la manette (et les remet).
-- **Sauvegarde/chargement rapide** : boutons « Sauv. 1 » et « Charg. 1 » à l'écran (emplacement 1).
+- **Sauvegarde/chargement rapide** : boutons « Sauv. » et « Charg. » à l'écran. Les 3 dernières sauvegardes rapides sont gardées : un appui long sur « Charg. » permet de revenir à une précédente.
 - **Manette Bluetooth/USB** : stick analogique, gâchettes, et configuration de chaque bouton (y compris sauvegarde/chargement rapide, inversion des écrans, menu).
 - **Performances** : recompilateur JIT et rendu 3D sur un second cœur.
 - **Jeu local (même Wi-Fi)** : sans internet ni serveur. Chaque joueur lance le même jeu ; l'un choisit menu du jeu → « Jeu local » → « Héberger », les autres « Rejoindre » et touchent la partie trouvée. Les téléphones se parlent directement (UDP), avec quelques millisecondes de délai : les courses et jeux d'action restent fluides. Sans box, active le partage de connexion d'un téléphone et connecte l'autre dessus.
