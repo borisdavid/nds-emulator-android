@@ -1,0 +1,42 @@
+name: tmp-update-e2e
+on:
+  push:
+    branches: [claude/project-thread-y3zvhb]
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34]
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build new and old
+        run: |
+          sed -i 's#"https://github.com/borisdavid/nds-emulator-android/releases/download/dev/"#"http://10.0.2.2:8000/"#' app/src/main/java/io/github/borisdavid/ndsemu/update/UpdateSource.kt
+          sed -i 's#android:allowBackup="true"#android:allowBackup="true" android:usesCleartextTraffic="true"#' app/src/main/AndroidManifest.xml
+          sed -i 's#"arm64-v8a", "x86_64"#"x86_64"#' app/build.gradle.kts
+          mkdir -p www shots
+          ./gradlew --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk www/ds-emulateur-0.11.0.apk
+          jq -n --argjson size "$(stat -c %s www/ds-emulateur-0.11.0.apk)" --arg sha "$(sha256sum www/ds-emulateur-0.11.0.apk | cut -d' ' -f1)" '{versionCode:20,versionName:"0.11.0",apk:"ds-emulateur-0.11.0.apk",size:$size,sha256:$sha,notes:"Essai de mise à jour"}' > www/version.json
+          sed -i 's/versionCode = 20/versionCode = 19/; s/"0.11.0"/"0.10.9"/' app/build.gradle.kts
+          ./gradlew --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk old.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.api == 34 && 'google_apis' || 'default' }}
+          disable-animations: true
+          script: python3 .github/tmp-e2e.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.api }}", path: shots }
