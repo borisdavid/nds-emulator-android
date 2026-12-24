@@ -56,6 +56,9 @@
     <string name="state_empty">vide</string>
     <string name="state_saved">État sauvegardé (emplacement %1$d)</string>
     <string name="state_loaded">État chargé</string>
+    <string name="state_undo">↩ Annuler le chargement</string>
+    <string name="state_undone">Chargement annulé</string>
+    <string name="state_before_load">↩ Avant le dernier chargement</string>
     <string name="resume_title">Reprendre la partie ?</string>
     <string name="resume_message">Tu as quitté ce jeu le %1$s. Reprendre exactement là où tu en étais ?</string>
     <string name="resume_message_play">Dernière sauvegarde automatique : le %1$s. Reprendre à cet endroit ?</string>

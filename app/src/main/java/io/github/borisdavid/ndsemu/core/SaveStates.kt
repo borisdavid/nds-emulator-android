@@ -16,6 +16,7 @@ import java.io.IOException
  *    replaces the oldest, so the previous ones stay available;
  *  - game.play.mls: written every few minutes while playing;
  *  - game.auto.mls: written when leaving the game;
+ *  - game.undo.mls: the game as it was just before the last load, to undo it;
  *  - game.states.txt: when the quick and automatic ones were made. The files'
  *    own dates can't tell: copying them ([SaveFolder], [SaveBackup]) changes them.
  */
@@ -31,7 +32,7 @@ class SaveStates(private val dir: File, private val base: String) {
         fun fileNames(base: String): List<String> =
             (1..SLOTS).map { "$base.ml$it" } +
                 (1..QUICK_SLOTS).map { "$base.quick$it.mls" } +
-                listOf("$base.play.mls", "$base.auto.mls", "$base.states.txt")
+                listOf("$base.play.mls", "$base.auto.mls", "$base.undo.mls", "$base.states.txt")
     }
 
     private val timesFile = File(dir, "$base.states.txt")
@@ -43,6 +44,21 @@ class SaveStates(private val dir: File, private val base: String) {
 
     /** Written every few minutes while playing. */
     val playFile = File(dir, "$base.play.mls")
+
+    /** The game just before the last load. */
+    val undoFile = File(dir, "$base.undo.mls")
+
+    /** Written before a load; becomes [undoFile] with [commitUndo] once the load has worked. */
+    val pendingUndoFile = File(dir, "$base.undo.new.tmp")
+
+    fun commitUndo(time: Long = System.currentTimeMillis()): Boolean {
+        if (!pendingUndoFile.renameTo(undoFile)) {
+            pendingUndoFile.delete()
+            return false
+        }
+        markSaved(undoFile, time)
+        return true
+    }
 
     private val quickFiles = (1..QUICK_SLOTS).map { File(dir, "$base.quick$it.mls") }
 
