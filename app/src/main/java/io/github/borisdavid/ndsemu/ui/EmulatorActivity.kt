@@ -113,7 +113,8 @@ class EmulatorActivity : Activity() {
             if (playedMs < minutes * 60_000L) return
             playedMs = 0
             emulation.post { core ->
-                if (core.saveState(states.playFile.absolutePath) == null) states.markSaved(states.playFile)
+                // Written in the background: the game doesn't stop while it is.
+                if (core.saveState(states.playFile.absolutePath, background = true) == null) states.markSaved(states.playFile)
             }
         }
     }
@@ -252,6 +253,7 @@ class EmulatorActivity : Activity() {
         controlsView.sizeScale = settings.controlsSize / 100f
         controlsView.haptics = settings.haptics
         controlsView.userHidden = settings.controlsHidden
+        emulation.frameSkip = settings.frameSkip
         requestedOrientation = when (settings.orientation) {
             1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -422,6 +424,8 @@ class EmulatorActivity : Activity() {
         val speed = emulation.speed
         val parts = mutableListOf<String>()
         if ((settings.showFps || net != null) && lastFps > 0) parts += "$lastFps i/s"
+        // The JIT makes the emulation several times faster: say when it's off.
+        if ((settings.showFps || net != null || speed != 1) && lastFps > 0 && !emulation.jitActive) parts += "sans JIT"
         // In a wireless game: time per image spent emulating (waits included)
         // and waiting for the other console, to see what slows the game down.
         if (net != null && lastFps > 0 && lastWaitMs >= 0) {
@@ -972,6 +976,7 @@ class EmulatorActivity : Activity() {
     private fun diagnostics(session: NetSession): String {
         val s = session.relay.stats
         val parts = mutableListOf<String>()
+        parts += if (emulation.jitActive) "JIT actif" else "JIT inactif"
         (session as? LocalSession)?.takeIf { it.latencyMs >= 0 }?.let {
             parts += "ping ${it.latencyMs} ms (max ${it.worstLatencyMs})"
         }

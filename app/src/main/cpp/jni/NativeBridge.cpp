@@ -178,6 +178,21 @@ JNIEXPORT void JNICALL JNI_FN(nativeRunFrame)(JNIEnv*, jobject, jlong handle)
     FromHandle(handle)->RunFrame();
 }
 
+JNIEXPORT void JNICALL JNI_FN(nativeSetRenderPeriod)(JNIEnv*, jobject, jlong handle, jint period)
+{
+    FromHandle(handle)->SetRenderPeriod(period);
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(nativeLastFrameDrawn)(JNIEnv*, jobject, jlong handle)
+{
+    return FromHandle(handle)->LastFrameDrawn();
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(nativeIsJitEnabled)(JNIEnv*, jobject, jlong handle)
+{
+    return FromHandle(handle)->IsJITEnabled();
+}
+
 JNIEXPORT void JNICALL JNI_FN(nativeSetKeys)(JNIEnv*, jobject, jlong handle, jint mask)
 {
     FromHandle(handle)->SetKeys((u32)mask);
@@ -220,10 +235,11 @@ JNIEXPORT void JNICALL JNI_FN(nativeFlushSave)(JNIEnv*, jobject, jlong handle)
 }
 
 // Both return null on success, or a user-facing error message.
-JNIEXPORT jstring JNICALL JNI_FN(nativeSaveState)(JNIEnv* env, jobject, jlong handle, jstring path)
+JNIEXPORT jstring JNICALL JNI_FN(nativeSaveState)(JNIEnv* env, jobject, jlong handle, jstring path,
+                                                 jboolean background)
 {
     std::string error;
-    if (FromHandle(handle)->SaveState(ToString(env, path), error)) return nullptr;
+    if (FromHandle(handle)->SaveState(ToString(env, path), error, background)) return nullptr;
     return env->NewStringUTF(error.c_str());
 }
 

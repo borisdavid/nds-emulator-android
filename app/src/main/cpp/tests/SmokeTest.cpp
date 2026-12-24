@@ -199,6 +199,35 @@ int main(int argc, char** argv)
     for (int i = 0; i < 10; i++) core.RunFrame();
     Check(core.IsRunning(), "reset works");
 
+    // Fast-forward frame skipping: one frame in three drawn, no deadlock with
+    // the threaded 3D renderer, the image is still right.
+    core.SetRenderPeriod(3);
+    int drawn = 0;
+    for (int i = 0; i < 60; i++)
+    {
+        core.RunFrame();
+        if (core.LastFrameDrawn()) drawn++;
+    }
+    printf("frames drawn at period 3: %d/60\n", drawn);
+    Check(drawn >= 18 && drawn <= 22, "one frame in three is drawn while skipping");
+    Check(topPixel() == red, "the shown image is still right while skipping");
+    core.SetRenderPeriod(1);
+    drawn = 0;
+    for (int i = 0; i < 10; i++)
+    {
+        core.RunFrame();
+        if (core.LastFrameDrawn()) drawn++;
+    }
+    Check(drawn >= 9, "every frame is drawn again at normal speed");
+
+    // Save state written in the background, then loaded back.
+    std::string bgState = tmpDir + "/smoketest-bg.mst";
+    Check(core.SaveState(bgState, error, true), "background save state starts");
+    for (int i = 0; i < 5; i++) core.RunFrame();
+    Check(core.LoadState(bgState, error), "background save state loads back");
+    for (int i = 0; i < 5; i++) core.RunFrame();
+    Check(core.IsRunning(), "console runs after loading it");
+
     printf("%s\n", failures ? "SMOKE TEST FAILED" : "SMOKE TEST PASSED");
     return failures ? 1 : 0;
 }

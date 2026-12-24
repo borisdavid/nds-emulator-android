@@ -16,7 +16,14 @@ endif()
 set(BUILD_QT_SDL OFF CACHE BOOL "" FORCE)
 set(ENABLE_OGLRENDERER OFF CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
-set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
+# Link-time optimisation (melonDS's own default) for the phone build: a
+# faster emulator core. Off for the desktop test build.
+if (ANDROID)
+    set(ENABLE_LTO_RELEASE ON CACHE BOOL "" FORCE)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+else()
+    set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
+endif()
 # JIT recompiler: melonDS supports arm64 and x86_64. It can be turned off at
 # runtime from the app settings.
 add_subdirectory("${MELONDS_DIR}" melonDS EXCLUDE_FROM_ALL)
@@ -24,7 +31,8 @@ add_subdirectory("${MELONDS_DIR}" melonDS EXCLUDE_FROM_ALL)
 add_library(ndsemu_core STATIC
     core/EmulatorCore.cpp
     core/Platform_Android.cpp
-    core/RelayBackend.cpp)
+    core/RelayBackend.cpp
+    core/SkipRenderer.cpp)
 set_target_properties(ndsemu_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ndsemu_core PUBLIC core)
 target_link_libraries(ndsemu_core PUBLIC core)

@@ -38,6 +38,11 @@ class Settings(context: Context) {
         get() = bool("jit", true)
         set(value) = putBool("jit", value)
 
+    /** Fast-forward leaves undrawn the frames that are not shown (much faster). */
+    var frameSkip: Boolean
+        get() = bool("frame_skip", true)
+        set(value) = putBool("frame_skip", value)
+
     /** 3D graphics drawn on a second CPU core. */
     var threaded3D: Boolean
         get() = bool("threaded_3d", true)

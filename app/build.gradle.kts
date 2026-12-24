@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.borisdavid.ndsemu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.11.1"
+        versionCode = 22
+        versionName = "0.12.0"
 
         ndk {
             // arm64: almost every phone sold since 2017. x86_64: emulators/Chromebooks.
@@ -49,9 +49,17 @@ android {
                 }
             }
         }
+        // The APK people install (built by CI): not debuggable, so the app's
+        // Kotlin code runs fully optimised and JNI calls skip CheckJNI's
+        // checks. Same key as debug builds, so it installs over them.
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
+                }
+            }
         }
     }
 
@@ -69,6 +77,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    lint {
+        // Lint is not part of the CI checks; don't let it block the APK.
+        checkReleaseBuilds = false
     }
 
     packaging {
