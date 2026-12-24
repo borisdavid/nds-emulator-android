@@ -81,6 +81,11 @@ class Settings(context: Context) {
         get() = int("net_timeout", 120)
         set(value) = putInt("net_timeout", value)
 
+    /** Action Replay codes stay on during a game with other players (off: they could break the link). */
+    var cheatsInMultiplayer: Boolean
+        get() = bool("cheats_multiplayer", false)
+        set(value) = putBool("cheats_multiplayer", value)
+
     // ---- Screens ----
 
     var layoutPortrait: LayoutMode

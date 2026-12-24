@@ -57,6 +57,20 @@ struct CoreConfig
     bool Threaded3D = true;
 };
 
+// Why an Action Replay code can't be used. Values are shared with Kotlin
+// (NativeCore.CHEAT_*).
+enum class CheatProblem : int
+{
+    None = 0,
+    Incomplete = 1,  // empty, half a line, or fewer data lines than announced
+    Unsupported = 2, // instruction unknown to the Action Replay engine
+    TooHeavy = 3,    // would do so much work per frame that the game would hang
+};
+
+// Checks a code (pairs of 32-bit words). melonDS runs codes without checking
+// them: a truncated one would make it read outside the code's memory.
+CheatProblem CheckCheat(const std::vector<u32>& code);
+
 // Owns one emulated Nintendo DS. Independent from Android so it can be
 // tested on a desktop. Not thread-safe except where noted: call everything
 // from the emulation thread.
@@ -104,6 +118,11 @@ public:
     bool SaveState(const std::string& path, std::string& error);
     bool LoadState(const std::string& path, std::string& error);
 
+    // Replaces the Action Replay codes run at every frame. Codes that
+    // CheckCheat refuses are left out. Can be called before a ROM is loaded.
+    // Returns the number of codes in use.
+    int SetCheats(const std::vector<std::vector<u32>>& codes);
+
     // Plugs in (or, with nullptr, removes) the transport for the emulated DS
     // wireless. Can be done while a game runs: if the game already has its
     // wireless on, the new backend is told so.
@@ -120,6 +139,7 @@ private:
     std::unique_ptr<melonDS::NDS> NDS;
     std::shared_ptr<MultiplayerBackend> Multiplayer;
     bool WifiOn = false;
+    std::vector<std::vector<u32>> Cheats;
 
     std::string RomName;
     std::string SavePath;
@@ -131,6 +151,7 @@ private:
     bool Running = false;
 
     void CreateConsole();
+    void ApplyCheats();
     void SyncClock();
 };
 

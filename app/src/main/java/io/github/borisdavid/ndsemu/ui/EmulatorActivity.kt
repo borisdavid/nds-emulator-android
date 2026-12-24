@@ -33,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.BackgroundGameService
+import io.github.borisdavid.ndsemu.core.CheatFile
 import io.github.borisdavid.ndsemu.core.EmulationThread
 import io.github.borisdavid.ndsemu.core.NativeCore
 import io.github.borisdavid.ndsemu.core.PerformanceBoost
@@ -469,8 +470,10 @@ class EmulatorActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::emulation.isInitialized) return
-        // Coming back from the settings screen.
+        // Coming back from the settings or codes screen. When the game starts,
+        // this comes after the task that loads it, so the codes file is synced.
         applySettings()
+        applyCheats()
         if (!menuOpen) emulation.setPaused(false)
         updateBackgroundService()
         syncHandler.removeCallbacks(autoSaveTick)
@@ -526,6 +529,33 @@ class EmulatorActivity : Activity() {
             if (romLoaded) Thread({ saveFolder.syncGame(romName) }, "SaveFolder").start()
         }
         super.onDestroy()
+    }
+
+    // ---- Action Replay codes ----
+
+    /**
+     * Gives the emulator the codes turned on for this game. During a game with
+     * other players there are none unless the user chose so: a console whose
+     * memory is changed can stop agreeing with the others.
+     */
+    private fun applyCheats(announce: Boolean = false) {
+        val paused = net != null && !settings.cheatsInMultiplayer
+        val file = SaveFiles.cheatsFile(this, romName)
+        emulation.post { core ->
+            val codes = CheatFile.load(file).filter { it.enabled }.map { it.code }
+            core.setCheats(if (paused) emptyList() else codes)
+            if (announce && paused && codes.isNotEmpty()) {
+                runOnUiThread { toast(getString(R.string.cheats_paused)) }
+            }
+        }
+    }
+
+    private fun openCheats() {
+        startActivity(
+            Intent(this, CheatsActivity::class.java)
+                .putExtra(EXTRA_ROM_URI, intent.getParcelableExtra<Uri>(EXTRA_ROM_URI))
+                .putExtra(EXTRA_ROM_NAME, romName),
+        )
     }
 
     // ---- Save states ----
@@ -656,6 +686,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_load_state to { showStateSlots(save = false) },
             R.string.menu_local to ::showLocal,
             R.string.menu_online to ::showOnline,
+            R.string.menu_cheats to ::openCheats,
             R.string.menu_layout to ::showLayoutChoice,
             R.string.menu_swap to ::swapScreens,
             R.string.menu_edit_layout to ::startEditing,
@@ -818,6 +849,7 @@ class EmulatorActivity : Activity() {
         syncHandler.removeCallbacks(syncCheck)
         syncHandler.postDelayed(syncCheck, 500)
         emulation.post { it.attachRelay(session.relay) }
+        applyCheats(announce = true)
         message?.let { toast(it) }
         updateSpeed()
         updateBackgroundService()
@@ -844,6 +876,7 @@ class EmulatorActivity : Activity() {
             core.attachRelay(null)
             session.relay.destroy()
         }
+        applyCheats()
         // A party's speed ends with it.
         fastForwardToggled = false
         updateSpeed()

@@ -10,15 +10,16 @@ import java.io.File
 /**
  * Where the app keeps a player's progress, in Android/data/<app>/files/:
  *  - saves/  the in-game saves (game.sav), written by the game itself;
- *  - states/ the save states (see [SaveStates]).
+ *  - states/ the save states (see [SaveStates]);
+ *  - cheats/ the Action Replay codes (game.mch), see [CheatFile].
  *
  * That folder is deleted when the app is uninstalled, which is why
  * [SaveBackup] (one zip file) and [SaveFolder] (a copy in a folder chosen by
  * the user) exist.
  */
 object SaveFiles {
-    /** The two sub-folders, as they also appear in backups. */
-    val KINDS = listOf("saves", "states")
+    /** The sub-folders, as they also appear in backups. */
+    val KINDS = listOf("saves", "states", "cheats")
 
     private fun root(context: Context) = context.getExternalFilesDir(null) ?: context.filesDir
 
@@ -27,6 +28,9 @@ object SaveFiles {
     fun savesDir(context: Context) = dir(context, "saves")
 
     fun statesDir(context: Context) = dir(context, "states")
+
+    fun cheatsFile(context: Context, romName: String) =
+        File(dir(context, "cheats"), baseName(romName) + ".mch")
 
     /** A ROM file name without its extension, as used to name its saves. */
     fun baseName(romName: String) = romName.substringBeforeLast('.')
@@ -37,6 +41,7 @@ object SaveFiles {
         return mapOf(
             "saves" to listOf("$base.sav"),
             "states" to SaveStates.fileNames(base),
+            "cheats" to listOf("$base.mch"),
         )
     }
 

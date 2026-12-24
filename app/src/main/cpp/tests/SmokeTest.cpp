@@ -11,7 +11,9 @@
 //
 // The ARM9 program powers the 2D engines, maps VRAM bank A to the LCD
 // controller, switches the top screen to "VRAM display" mode and fills it
-// with red, then loops forever. The ARM7 program just loops.
+// with the color stored at ColorAddress (red), again and again. The ARM7
+// program turns on the VBlank interrupt, which is when Action Replay codes run,
+// then loops.
 
 #include <cstdio>
 #include <cstring>
@@ -28,10 +30,32 @@ namespace
 const u32 Arm9Code[] = {
     0xE59F0038, 0xE59F1038, 0xE5801000, 0xE59F0034, 0xE3A01080, 0xE5C01000,
     0xE3A00301, 0xE3A01802, 0xE5801000, 0xE3A0051A, 0xE59F101C, 0xE3A02A06,
-    0xE4801004, 0xE2522001, 0x1AFFFFFC, 0xEAFFFFFE, 0x04000304, 0x00008003,
+    0xE4801004, 0xE2522001, 0x1AFFFFFC, 0xEAFFFFF8, 0x04000304, 0x00008003,
     0x04000240, 0x001F001F,
 };
-const u32 Arm7Code[] = { 0xEAFFFFFE }; // b .
+const u32 ColorAddress = 0x0200004C; // last word of Arm9Code
+
+const u32 Arm7Code[] = {
+    0xE59F003C, // ldr r0, =0x04000000
+    0xE3A01008, // mov r1, #8
+    0xE1C010B4, // strh r1, [r0, #4]     DISPSTAT: VBlank interrupt
+    0xE59F2034, // ldr r2, =0x0380FFFC   interrupt handler address
+    0xE59F3034, // ldr r3, =handler
+    0xE5823000, // str r3, [r2]
+    0xE3A01001, // mov r1, #1
+    0xE5801210, // str r1, [r0, #0x210]  IE: VBlank
+    0xE5801208, // str r1, [r0, #0x208]  IME
+    0xE321F01F, // msr cpsr_c, #0x1F     interrupts on
+    0xEAFFFFFE, // b .
+    // handler:
+    0xE3A00301, // mov r0, #0x04000000
+    0xE3A01001, // mov r1, #1
+    0xE5801214, // str r1, [r0, #0x214]  IF: acknowledge
+    0xE12FFF1E, // bx lr
+    0x00000000,
+    0x00000000,
+    0x04000000, 0x0380FFFC, 0x0238002C,
+};
 
 void Put32(std::vector<u8>& rom, size_t offset, u32 value)
 {
@@ -136,7 +160,42 @@ int main(int argc, char** argv)
     for (int i = 0; i < 10; i++) core.RunFrame();
     Check(core.IsRunning(), "console still running after a refused state");
 
+    // Action Replay codes.
+    auto topPixel = [&] {
+        for (int i = 0; i < 5; i++) core.RunFrame();
+        core.CopyFramebuffer(fb.data());
+        return fb[ScreenWidth * 100 + 128] & 0xF0F0F0;
+    };
+    const u32 red = 0xF00000, green = 0x00F000, blue = 0x0000F0;
+    const std::vector<u32> paintBlue = {ColorAddress, 0x7C007C00};
+    // If the color is blue, make it green.
+    const std::vector<u32> blueToGreen = {
+        0x50000000 | ColorAddress, 0x7C007C00, ColorAddress, 0x03E003E0, 0xD2000000, 0};
+    Check(core.SetCheats({blueToGreen}) == 1 && topPixel() == red, "conditional code waits for its condition");
+    Check(core.SetCheats({paintBlue}) == 1 && topPixel() == blue, "code changes the game");
+    Check(core.SetCheats({blueToGreen}) == 1 && topPixel() == green, "conditional code runs");
+    Check(core.SetCheats({}) == 0 && core.IsRunning(), "codes can be removed");
+    // The same through a loop and a data block.
+    const std::vector<u32> loop = {
+        0xD3000000, ColorAddress, 0xD5000000, 0x7C007C00, 0xC0000000, 1, 0xD7000000, 0, 0xD2000000, 0};
+    Check(core.SetCheats({loop}) == 1 && topPixel() == blue, "code with a loop runs");
+    Check(core.SetCheats({{0xE0000000 | ColorAddress, 4, 0x03E003E0, 0}}) == 1 && topPixel() == green,
+          "code with a data block runs");
+
+    Check(CheckCheat({}) == CheatProblem::Incomplete, "empty code is refused");
+    Check(CheckCheat({ColorAddress}) == CheatProblem::Incomplete, "half a line is refused");
+    Check(CheckCheat({0xE2000000, 0x10, 1, 2}) == CheatProblem::Incomplete, "truncated data block is refused");
+    Check(CheckCheat({0xE2000000, 0xFFFFFFFF}) == CheatProblem::Incomplete, "huge data block is refused");
+    Check(CheckCheat({0xC4000000, 0}) == CheatProblem::Unsupported, "unknown instruction is refused");
+    Check(CheckCheat({0xC0000000, 0xFFFFFFFF, 0xD1000000, 0}) == CheatProblem::TooHeavy, "endless loop is refused");
+    Check(CheckCheat({0xF2000000, 0xFFFFFFFF}) == CheatProblem::TooHeavy, "huge copy is refused");
+    Check(core.SetCheats({{ColorAddress}, paintBlue}) == 1 && topPixel() == blue, "bad code doesn't stop the others");
+
     core.Reset();
+    Check(topPixel() == blue, "codes stay on after a reset");
+    core.SetCheats({});
+    core.Reset();
+    Check(topPixel() == red, "game is back to normal after a reset without codes");
     for (int i = 0; i < 10; i++) core.RunFrame();
     Check(core.IsRunning(), "reset works");
 

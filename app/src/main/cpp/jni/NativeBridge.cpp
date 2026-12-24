@@ -31,6 +31,14 @@ using namespace ndsemu;
 
 namespace
 {
+std::vector<u32> ToWords(JNIEnv* env, jintArray array)
+{
+    std::vector<u32> out(array ? env->GetArrayLength(array) : 0);
+    if (!out.empty())
+        env->GetIntArrayRegion(array, 0, (jsize)out.size(), reinterpret_cast<jint*>(out.data()));
+    return out;
+}
+
 EmulatorCore* FromHandle(jlong handle)
 {
     return reinterpret_cast<EmulatorCore*>(handle);
@@ -224,6 +232,24 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeLoadState)(JNIEnv* env, jobject, jlong ha
     std::string error;
     if (FromHandle(handle)->LoadState(ToString(env, path), error)) return nullptr;
     return env->NewStringUTF(error.c_str());
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeCheckCheat)(JNIEnv* env, jclass, jintArray code)
+{
+    return (jint)CheckCheat(ToWords(env, code));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetCheats)(JNIEnv* env, jobject, jlong handle, jobjectArray codes)
+{
+    std::vector<std::vector<u32>> list;
+    jsize count = env->GetArrayLength(codes);
+    for (jsize i = 0; i < count; i++)
+    {
+        auto code = (jintArray)env->GetObjectArrayElement(codes, i);
+        list.push_back(ToWords(env, code));
+        env->DeleteLocalRef(code);
+    }
+    return FromHandle(handle)->SetCheats(list);
 }
 
 JNIEXPORT void JNICALL JNI_FN(nativeAttachRelay)(JNIEnv*, jobject, jlong handle, jlong relay)
