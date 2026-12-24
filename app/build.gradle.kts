@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.borisdavid.ndsemu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.11.0"
+        versionCode = 21
+        versionName = "0.11.1"
 
         ndk {
             // arm64: almost every phone sold since 2017. x86_64: emulators/Chromebooks.

@@ -25,6 +25,9 @@ class LocalSession private constructor(
 ) : NetSession {
 
     companion object {
+        /** Accelerated party: how long a console waits for the slower one (see applyWaits). */
+        private const val FF_WAIT_MS = 100
+
         /** Hosts a party; others find it with [LocalBrowser]. */
         fun host(context: Context, name: String, game: String, timeoutMs: Int, listener: NetSession.Listener) =
             LocalSession(context, listener, timeoutMs).apply { startHost(name, game) }
@@ -64,11 +67,13 @@ class LocalSession private constructor(
         val h = host ?: return
         this.speed = speed
         h.setSpeed(speed)
+        applyWaits()
     }
 
     private fun onHostSpeed(value: Int) {
         if (value == speed) return
         speed = value
+        applyWaits()
         main.post { if (!closed) listener.onSpeed(this, value) }
     }
     /** Where the others can reach the host (shown in case they don't find it by themselves). */
@@ -96,14 +101,32 @@ class LocalSession private constructor(
         // melonDS's own LAN mode: frames older than a DS frame are stale, and
         // the wait follows the measured delay (see Lan.timeoutForRtt). The
         // online-play timeout setting does not apply here.
-        relay.setStaleMs(16)
-        relay.setTimeoutMs(50)
+        applyWaits()
     }
 
     private fun onLatency(typicalMs: Int, worstMs: Int) {
         latencyMs = typicalMs
         worstLatencyMs = worstMs
-        relay.setTimeoutMs(Lan.timeoutForRtt(typicalMs))
+        applyWaits()
+    }
+
+    /**
+     * At normal speed both consoles keep up and a message that is late is
+     * lost: give up quickly. Accelerated, the slower phone falls behind the
+     * faster one, and giving up on its late answers made the whole exchange
+     * start over (×3 asked, ×0.3 reached): then wait for it instead, so both
+     * run at the slower phone's speed.
+     */
+    private fun applyWaits() {
+        val rtt = latencyMs
+        val normal = if (rtt >= 0) Lan.timeoutForRtt(rtt) else 50
+        if (speed > 1) {
+            relay.setStaleMs(FF_WAIT_MS)
+            relay.setTimeoutMs(maxOf(normal, FF_WAIT_MS))
+        } else {
+            relay.setStaleMs(16)
+            relay.setTimeoutMs(normal)
+        }
     }
 
     private val lanListener = object : LanListener {

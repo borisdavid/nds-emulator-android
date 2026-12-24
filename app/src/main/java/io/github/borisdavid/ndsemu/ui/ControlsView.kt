@@ -373,9 +373,37 @@ class ControlsView(
         drawButton(canvas, quickSaveButton, fill, text)
         drawButton(canvas, quickLoadButton, fill, text)
 
-        statusText?.let {
-            val x = if (l.portrait) dp(8f) else l.defaultScreens.left + dp(6f)
-            canvas.drawText(it, x, l.defaultScreens.top + dp(18f), statusPaint)
+        statusText?.let { drawStatus(canvas, it, l) }
+    }
+
+    /**
+     * The status text, over the top of the screens: wrapped on several lines
+     * to fit the width, and below the quick save / load buttons when they
+     * stand in its way.
+     */
+    private fun drawStatus(canvas: Canvas, status: String, l: ScreenLayout) {
+        val x = if (l.portrait) dp(8f) else l.defaultScreens.left + dp(6f)
+        val right = (if (l.portrait) width.toFloat() else l.defaultScreens.right) - dp(6f)
+        val lineHeight = statusPaint.fontSpacing
+        var top = l.defaultScreens.top + dp(4f)
+        val band = RectF(x, top, right, top + lineHeight * 2)
+        for (b in listOf(quickSaveButton.rect, quickLoadButton.rect)) {
+            if (!b.isEmpty && RectF.intersects(band, b)) top = maxOf(top, b.bottom + dp(4f))
+        }
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (part in status.split("  ")) {
+            val candidate = if (line.isEmpty()) part else "$line  $part"
+            if (line.isNotEmpty() && statusPaint.measureText(candidate) > right - x) {
+                lines += line
+                line = part
+            } else {
+                line = candidate
+            }
+        }
+        if (line.isNotEmpty()) lines += line
+        lines.forEachIndexed { i, text ->
+            canvas.drawText(text, x, top + lineHeight * (i + 1) - statusPaint.descent(), statusPaint)
         }
     }
 
