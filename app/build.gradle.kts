@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.borisdavid.ndsemu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.10.0"
+        versionCode = 20
+        versionName = "0.11.0"
 
         ndk {
             // arm64: almost every phone sold since 2017. x86_64: emulators/Chromebooks.
@@ -83,4 +83,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // android.jar only has empty stubs of org.json for JVM tests.
+    testImplementation("org.json:json:20240303")
 }

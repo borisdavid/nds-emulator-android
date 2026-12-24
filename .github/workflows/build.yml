@@ -76,6 +76,19 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "apk=ds-emulateur-$VERSION.apk" >> "$GITHUB_OUTPUT"
           cp app/build/outputs/apk/debug/app-debug.apk "ds-emulateur-$VERSION.apk"
+      # Read by the app to update itself (update/UpdateSource.kt). It compares
+      # versionCode: raise it for the phones to be offered the new version.
+      - name: Describe the version for the in-app update
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          CODE=$(sed -n 's/^ *versionCode *= *\([0-9]*\).*/\1/p' app/build.gradle.kts | head -n1)
+          # Title of the merged change, without "(v0.10.0)" and "(#21)".
+          NOTES=$(git log -1 --format=%s | sed -E 's/ *\((v[0-9.]+|#[0-9]+)\)//g')
+          jq -n --argjson code "$CODE" --arg name "$VERSION" --arg apk "$APK" \
+            --argjson size "$(stat -c %s "$APK")" --arg sha "$(sha256sum "$APK" | cut -d' ' -f1)" --arg notes "$NOTES" \
+            '{versionCode: $code, versionName: $name, apk: $apk, size: $size, sha256: $sha, notes: $notes}' | tee version.json
       - uses: actions/upload-artifact@v4
         with:
           name: ds-emulateur-${{ steps.version.outputs.version }}-apk
@@ -90,7 +103,7 @@ jobs:
           APK: ${{ steps.version.outputs.apk }}
         run: |
           gh release delete dev --cleanup-tag --yes || true
-          gh release create dev "$APK" \
+          gh release create dev "$APK" version.json \
             --prerelease --target "$GITHUB_SHA" \
             --title "Version de développement $VERSION" \
             --notes "Version $VERSION de l'application (APK de debug compilé automatiquement depuis le commit ${GITHUB_SHA::7}). Installe-le sur ton téléphone Android (autorise l'installation depuis des sources inconnues)."

@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
@@ -31,6 +32,7 @@ import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.Settings
 import io.github.borisdavid.ndsemu.library.Game
 import io.github.borisdavid.ndsemu.library.RomLibrary
+import io.github.borisdavid.ndsemu.update.UpdateInfo
 import java.util.concurrent.Executors
 
 /**
@@ -43,6 +45,7 @@ class MainActivity : Activity() {
         private const val REQUEST_OPEN_ROM = 1
         private const val REQUEST_OPEN_FOLDER = 2
         private const val REQUEST_SAVE_FOLDER = 3
+        private const val UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000L
 
         /** Access asked for folders: read the games, write the save copies. */
         private const val TREE_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -54,6 +57,10 @@ class MainActivity : Activity() {
     private lateinit var message: TextView
     private lateinit var saveWarning: TextView
     private lateinit var saveFolder: SaveFolder
+    private lateinit var updateBanner: TextView
+    private lateinit var updates: UpdateFlow
+    private var update: UpdateInfo? = null
+    private var updateCheckedAt = 0L
     private val adapter = GameAdapter()
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
@@ -66,6 +73,7 @@ class MainActivity : Activity() {
         settings = Settings(this)
         library = RomLibrary(this)
         saveFolder = SaveFolder(this)
+        updates = UpdateFlow(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -98,19 +106,11 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(buttons)
 
-        saveWarning = TextView(this).apply {
-            text = getString(R.string.save_warning)
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(0x70, 0x30, 0x10))
-                cornerRadius = pad / 2f
-            }
-            visibility = View.GONE
-            setOnClickListener { protectSaves() }
-        }
-        root.addView(saveWarning)
+        updateBanner = banner(Color.rgb(0x10, 0x55, 0x30)) { update?.let(updates::propose) }
+        root.addView(updateBanner, bannerParams())
+        saveWarning = banner(Color.rgb(0x70, 0x30, 0x10)) { protectSaves() }
+        saveWarning.text = getString(R.string.save_warning)
+        root.addView(saveWarning, bannerParams())
 
         message = TextView(this).apply {
             textSize = 15f
@@ -135,12 +135,47 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun banner(color: Int, onClick: () -> Unit) = TextView(this).apply {
+        textSize = 14f
+        setTextColor(Color.WHITE)
+        setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+        background = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = pad / 2f
+        }
+        visibility = View.GONE
+        setOnClickListener { onClick() }
+    }
+
+    private fun bannerParams() =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = pad / 2 }
+
     override fun onResume() {
         super.onResume()
         refresh()
+        checkForUpdate()
+    }
+
+    /** Shows the banner if a newer version is out. Silent without internet. */
+    private fun checkForUpdate() {
+        if (!settings.checkUpdates) {
+            update = null
+            updateBanner.visibility = View.GONE
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (updateCheckedAt != 0L && now - updateCheckedAt < UPDATE_CHECK_INTERVAL_MS) return
+        updateCheckedAt = now
+        updates.check(failed = { updateCheckedAt = 0L }) { info ->
+            update = info
+            updateBanner.visibility = if (info != null) View.VISIBLE else View.GONE
+            info?.let { updateBanner.text = getString(R.string.update_banner, it.versionName) }
+        }
     }
 
     override fun onDestroy() {
+        updates.onDestroy()
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -265,6 +300,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (updates.onActivityResult(requestCode)) return
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
 

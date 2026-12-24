@@ -27,6 +27,11 @@ class Settings(context: Context) {
     private fun int(key: String, default: Int) = prefs.getInt(key, default)
     private fun putInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
 
+    /** Look for a new version of the app when it opens. */
+    var checkUpdates: Boolean
+        get() = bool("check_updates", true)
+        set(value) = putBool("check_updates", value)
+
     // ---- Emulation ----
 
     var useJit: Boolean
