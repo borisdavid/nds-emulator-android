@@ -63,7 +63,7 @@ class EmulatorActivity : Activity() {
     companion object {
         const val EXTRA_ROM_URI = "rom_uri"
         const val EXTRA_ROM_NAME = "rom_name"
-        private const val QUICK_SLOT = 1
+        private const val AUTO_SAVE_TICK_MS = 5000L
     }
 
     private lateinit var settings: Settings
@@ -93,6 +93,27 @@ class EmulatorActivity : Activity() {
             lastCmdsIn = cmds
             emulation.lead = if (active && settings.fastSync) 1 else 0
             syncHandler.postDelayed(this, 500)
+        }
+    }
+
+    /** Play time since the last automatic save state (menus and pauses don't count). */
+    private var playedMs = 0L
+
+    /**
+     * Saves a state every few minutes of play, in its own file. Not during a
+     * game with others: it holds the console long enough to break the link.
+     */
+    private val autoSaveTick = object : Runnable {
+        override fun run() {
+            syncHandler.postDelayed(this, AUTO_SAVE_TICK_MS)
+            val minutes = settings.autoSaveMinutes
+            if (!romLoaded || menuOpen || net != null || minutes == 0) return
+            playedMs += AUTO_SAVE_TICK_MS
+            if (playedMs < minutes * 60_000L) return
+            playedMs = 0
+            emulation.post { core ->
+                if (core.saveState(states.playFile.absolutePath) == null) states.markSaved(states.playFile)
+            }
         }
     }
 
@@ -163,8 +184,9 @@ class EmulatorActivity : Activity() {
                 else fastForwardToggled = !fastForwardToggled
                 updateSpeed()
             },
-            onQuickSave = { if (romLoaded) saveState(QUICK_SLOT) },
+            onQuickSave = ::quickSave,
             onQuickLoad = ::quickLoad,
+            onQuickLoadChoice = ::showQuickSaves,
             onHiddenChanged = { hidden ->
                 settings.controlsHidden = hidden
                 if (hidden) toast(getString(R.string.controls_hidden_hint))
@@ -336,16 +358,6 @@ class EmulatorActivity : Activity() {
             .show()
     }
 
-    private fun quickLoad() {
-        if (!romLoaded) return
-        val file = states.slotFile(QUICK_SLOT)
-        if (!file.exists()) {
-            toast(getString(R.string.state_slot, QUICK_SLOT) + " — " + getString(R.string.state_empty))
-            return
-        }
-        loadState(file)
-    }
-
     private fun swapScreens() {
         settings.swapScreens = !settings.swapScreens
         applyLayout()
@@ -456,9 +468,12 @@ class EmulatorActivity : Activity() {
         applySettings()
         if (!menuOpen) emulation.setPaused(false)
         updateBackgroundService()
+        syncHandler.removeCallbacks(autoSaveTick)
+        syncHandler.postDelayed(autoSaveTick, AUTO_SAVE_TICK_MS)
     }
 
     override fun onPause() {
+        syncHandler.removeCallbacks(autoSaveTick)
         if (::emulation.isInitialized) {
             if (runsInBackground()) {
                 // Goes on behind the other app: only write the save file.
@@ -484,10 +499,11 @@ class EmulatorActivity : Activity() {
             // Leaving the game (home button, quit, phone call...): keep a snapshot
             // to resume exactly here next time. Not during a game with others:
             // saving a snapshot holds the console long enough to break the link.
-            val path = states.autoFile.absolutePath
             val snapshot = !(background && net != null)
             emulation.post {
-                if (snapshot) it.saveState(path)
+                if (snapshot && it.saveState(states.autoFile.absolutePath) == null) {
+                    states.markSaved(states.autoFile)
+                }
                 it.flushSave()
                 // Copy this game's saves out of the app folder, safe from an uninstall.
                 saveFolder.syncGame(romName)
@@ -510,12 +526,13 @@ class EmulatorActivity : Activity() {
     // ---- Save states ----
 
     private fun offerResume() {
-        val auto = states.autoFile
-        if (!auto.exists()) return
+        val auto = states.latestAutoFile() ?: return
+        // Newer than the one made on leaving: the app was killed while playing.
+        val message = if (auto == states.playFile) R.string.resume_message_play else R.string.resume_message
         pauseForDialog()
         AlertDialog.Builder(this)
             .setTitle(R.string.resume_title)
-            .setMessage(getString(R.string.resume_message, formatDate(auto.lastModified())))
+            .setMessage(getString(message, formatDate(states.savedAt(auto))))
             .setPositiveButton(R.string.resume_yes) { _, _ -> loadState(auto, quiet = true) }
             .setNegativeButton(R.string.resume_no, null)
             .setOnDismissListener { resumeAfterDialog() }
@@ -530,6 +547,52 @@ class EmulatorActivity : Activity() {
         }
     }
 
+    /** Replaces the oldest of the quick saves. */
+    private fun quickSave() {
+        if (!romLoaded) return
+        emulation.post { core ->
+            val file = states.nextQuickFile()
+            val error = core.saveState(file.absolutePath)
+            if (error == null) states.markSaved(file)
+            runOnUiThread { toast(error ?: getString(R.string.state_quick_saved)) }
+        }
+    }
+
+    private fun quickLoad() {
+        if (!romLoaded) return
+        // Chosen on the emulation thread, after a quick save that is still being written.
+        emulation.post { core ->
+            val file = states.latestQuickFile()
+            val message = if (file == null) getString(R.string.state_quick_none) else core.loadState(file.absolutePath)
+            runOnUiThread { toast(message ?: getString(R.string.state_loaded)) }
+        }
+    }
+
+    /** The quick saves with their labels, newest first. */
+    private fun quickSaveChoices(): List<Pair<String, File>> {
+        val names = listOf(R.string.state_quick, R.string.state_quick_previous, R.string.state_quick_oldest)
+        return states.quickSaves().mapIndexed { i, f -> dated(names[i], f) }
+    }
+
+    private fun dated(name: Int, file: File) =
+        getString(name) + " — " + formatDate(states.savedAt(file)) to file
+
+    /** To go back to an earlier quick save after a mistake. */
+    private fun showQuickSaves() {
+        if (!romLoaded || menuOpen) return
+        val choices = quickSaveChoices()
+        if (choices.isEmpty()) {
+            quickLoad()
+            return
+        }
+        pauseForDialog()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.state_quick_title)
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> loadState(choices[which].second) }
+            .setOnDismissListener { resumeAfterDialog() }
+            .show()
+    }
+
     private fun loadState(file: File, quiet: Boolean = false) {
         val path = file.absolutePath
         emulation.post { core ->
@@ -542,32 +605,26 @@ class EmulatorActivity : Activity() {
 
     private fun showStateSlots(save: Boolean) {
         pauseForDialog()
-        val slots = (1..SaveStates.SLOTS).toList()
-        val labels = slots.map { slot ->
+        val slots = (1..SaveStates.SLOTS).map { slot ->
             val f = states.slotFile(slot)
             val what = if (f.exists()) formatDate(f.lastModified()) else getString(R.string.state_empty)
-            val quick = if (slot == QUICK_SLOT) " " + getString(R.string.state_quick) else ""
-            getString(R.string.state_slot, slot) + quick + " — " + what
-        }.toMutableList()
-        val auto = states.autoFile
-        if (!save && auto.exists()) {
-            labels += getString(R.string.state_auto) + " — " + formatDate(auto.lastModified())
+            getString(R.string.state_slot, slot) + " — " + what to f
         }
+        val automatic = listOf(R.string.state_play to states.playFile, R.string.state_auto to states.autoFile)
+            .filter { it.second.exists() }
+            .map { dated(it.first, it.second) }
+        val choices = if (save) slots else quickSaveChoices() + automatic + slots
         AlertDialog.Builder(this)
             .setTitle(if (save) R.string.menu_save_state else R.string.menu_load_state)
-            .setItems(labels.toTypedArray()) { _, which ->
-                when {
-                    save -> saveState(slots[which])
-                    which < slots.size -> loadState(states.slotFile(slots[which]))
-                    else -> loadState(auto)
-                }
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                if (save) saveState(which + 1) else loadState(choices[which].second)
             }
             .setOnDismissListener { resumeAfterDialog() }
             .show()
     }
 
     private fun formatDate(millis: Long): String =
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(millis))
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
@@ -1024,7 +1081,7 @@ class EmulatorActivity : Activity() {
 
     private fun runHotkey(hotkey: Hotkey) {
         when (hotkey) {
-            Hotkey.QUICK_SAVE -> saveState(QUICK_SLOT)
+            Hotkey.QUICK_SAVE -> quickSave()
             Hotkey.QUICK_LOAD -> quickLoad()
             Hotkey.SWAP_SCREENS -> swapScreens()
             Hotkey.MENU -> showMenu()
