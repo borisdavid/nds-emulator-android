@@ -390,7 +390,12 @@ class EmulatorActivity : Activity() {
         if (net != null && lastFps > 0 && lastWaitMs >= 0) {
             parts += "calc %.0f ms · att. %.0f ms".format((lastBusyMs - lastWaitMs).coerceAtLeast(0f), lastWaitMs)
         }
-        if (speed != 1) parts += if (speed == 0) "» max" else "» ×$speed"
+        if (speed != 1) {
+            // The speed really reached: in a wireless game, waiting for the
+            // other phone can keep it well below the one asked for.
+            val real = if (lastFps > 0) " (réel ×%.1f)".format(lastFps / 59.8261f) else ""
+            parts += if (speed == 0) "» max$real" else "» ×$speed$real"
+        }
         net?.let { parts += "${it.label} · ${it.players.size.coerceAtLeast(1)} j." }
         controlsView.statusText = parts.takeIf { it.isNotEmpty() }?.joinToString("  ")
     }
@@ -575,7 +580,9 @@ class EmulatorActivity : Activity() {
 
     private fun pauseForDialog() {
         menuOpen = true
-        emulation.setPaused(true)
+        // During a party the game keeps running behind the menu: a paused
+        // console stalls the other phone too, and can break the link.
+        if (net == null) emulation.setPaused(true)
     }
 
     private fun resumeAfterDialog() {
@@ -851,7 +858,9 @@ class EmulatorActivity : Activity() {
     private fun diagnostics(session: NetSession): String {
         val s = session.relay.stats
         val parts = mutableListOf<String>()
-        (session as? LocalSession)?.latencyMs?.takeIf { it >= 0 }?.let { parts += "ping $it ms" }
+        (session as? LocalSession)?.takeIf { it.latencyMs >= 0 }?.let {
+            parts += "ping ${it.latencyMs} ms (max ${it.worstLatencyMs})"
+        }
         parts += "envoyés ${s[0]}"
         parts += "reçus ${s[1]} (cmd ${s[2]}, rép ${s[3]})"
         parts += "rép. périmées ${s[4]}"
