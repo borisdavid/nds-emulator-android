@@ -7,7 +7,9 @@
 
 #include "RelayBackend.h"
 
+#include <algorithm>
 #include <cstring>
+#include <thread>
 
 namespace ndsemu
 {
@@ -20,6 +22,10 @@ constexpr int MaxFrameSize = 2048;
 constexpr int MaxReplySize = 1024;
 // Keeps a flood (or a paused emulator) from eating memory.
 constexpr size_t MaxQueued = 256;
+// Before sleeping until a message arrives, the emulation thread checks for it
+// in a loop for this long: waking a sleeping thread (and its CPU core) costs
+// up to a millisecond or more on a phone, once per message, on both phones.
+constexpr auto SpinTime = std::chrono::microseconds(2000);
 
 void Put64(u8* dst, u64 v)
 {
@@ -52,6 +58,7 @@ void RelayBackend::SetLocalId(int id)
     }
     // Joined a room while the game already had its wireless on.
     if (announce) SendControl(Msg_Begin);
+    Arrivals.fetch_add(1, std::memory_order_release);
     Arrived.notify_all();
 }
 
@@ -126,7 +133,34 @@ void RelayBackend::OnMessage(const u8* data, size_t len)
             return;
         }
     }
+    Arrivals.fetch_add(1, std::memory_order_release);
     Arrived.notify_all();
+}
+
+bool RelayBackend::WaitForMessage(std::unique_lock<std::mutex>& guard, Clock::time_point deadline)
+{
+    // Returns false once the deadline has passed with nothing new.
+    auto before = Clock::now();
+    unsigned seen = Arrivals.load(std::memory_order_acquire);
+    bool arrived = false;
+    guard.unlock();
+    auto spinEnd = std::min(deadline, before + SpinTime);
+    while (Clock::now() < spinEnd)
+    {
+        if (Arrivals.load(std::memory_order_acquire) != seen)
+        {
+            arrived = true;
+            break;
+        }
+        std::this_thread::yield();
+    }
+    guard.lock();
+    if (!arrived && Arrivals.load(std::memory_order_acquire) == seen)
+        arrived = Arrived.wait_until(guard, deadline) == std::cv_status::no_timeout;
+    else
+        arrived = true;
+    Waited += Clock::now() - before;
+    return arrived || Clock::now() < deadline;
 }
 
 void RelayBackend::SendControl(u8 type)
@@ -180,10 +214,7 @@ int RelayBackend::RecvPacketGeneric(u8* data, bool block, u64* timestamp)
         DropStale(Clock::now());
         if (!Packets.empty()) break;
         if (!block) return 0;
-        auto before = Clock::now();
-        auto status = Arrived.wait_until(guard, deadline);
-        Waited += Clock::now() - before;
-        if (status == std::cv_status::timeout)
+        if (!WaitForMessage(guard, deadline))
         {
             DropStale(Clock::now());
             if (Packets.empty())
@@ -285,10 +316,7 @@ u16 RelayBackend::RecvReplies(u8* data, u64 timestamp, u16 aidmask)
     {
         while (Replies.empty())
         {
-            auto before = Clock::now();
-            auto status = Arrived.wait_until(guard, deadline);
-            Waited += Clock::now() - before;
-            if (status == std::cv_status::timeout && Replies.empty())
+            if (!WaitForMessage(guard, deadline) && Replies.empty())
             {
                 Stats[Stat_ReplyTimeouts]++;
                 return ret;

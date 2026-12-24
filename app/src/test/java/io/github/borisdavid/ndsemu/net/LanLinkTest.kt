@@ -193,14 +193,14 @@ class LanLinkTest {
     fun delayIsMeasuredBothWays() {
         val hr = FakeRelay()
         var hostRtt = -1
-        val host = LanHost("Hôte", "Jeu", hr::deliver, hr.listener, port = 0, onLatency = { hostRtt = it })
+        val host = LanHost("Hôte", "Jeu", hr::deliver, hr.listener, port = 0, onLatency = { t, _ -> hostRtt = t })
         toClose += { host.close() }
         val ar = FakeRelay()
         var clientRtt = -1
         val c = LanClient(
             InetAddress.getLoopbackAddress(), host.port, "A", "Jeu",
             deliver = ar::deliver, connectedMask = { ar.mask }, onJoined = {}, listener = ar.listener,
-            onLatency = { clientRtt = it },
+            onLatency = { t, _ -> clientRtt = t },
         )
         toClose += { c.close() }
         c.start()
@@ -208,6 +208,15 @@ class LanLinkTest {
         assertTrue(clientRtt < 100)
         assertEquals(25, Lan.timeoutForRtt(clientRtt.coerceAtMost(10)))
         assertEquals(150, Lan.timeoutForRtt(1000))
+    }
+
+    @Test
+    fun oneSlowProbeDoesNotSetTheTimeout() {
+        val rtt = RttTracker()
+        repeat(7) { rtt.add(4) }
+        rtt.add(207)
+        assertEquals(4, rtt.typical())
+        assertEquals(207, rtt.worst())
     }
 
     @Test
