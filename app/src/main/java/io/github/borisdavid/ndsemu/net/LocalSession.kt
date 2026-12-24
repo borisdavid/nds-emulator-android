@@ -84,8 +84,12 @@ class LocalSession private constructor(
     override var myId = -1
         private set
 
-    /** Worst recent round trip between the phones (ms), -1 until measured. */
+    /** Typical (median) recent round trip between the phones (ms), -1 until measured. */
     @Volatile var latencyMs = -1
+        private set
+
+    /** Worst recent round trip (ms), -1 until measured. */
+    @Volatile var worstLatencyMs = -1
         private set
 
     init {
@@ -96,9 +100,10 @@ class LocalSession private constructor(
         relay.setTimeoutMs(50)
     }
 
-    private fun onLatency(ms: Int) {
-        latencyMs = ms
-        relay.setTimeoutMs(Lan.timeoutForRtt(ms))
+    private fun onLatency(typicalMs: Int, worstMs: Int) {
+        latencyMs = typicalMs
+        worstLatencyMs = worstMs
+        relay.setTimeoutMs(Lan.timeoutForRtt(typicalMs))
     }
 
     private val lanListener = object : LanListener {

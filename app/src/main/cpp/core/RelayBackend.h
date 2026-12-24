@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -121,11 +122,15 @@ private:
     int Stats[Stat_Count] = {};
     // Time spent blocked in RecvReplies/RecvHostPacket (Stat_WaitMs).
     Clock::duration Waited {};
+    // Bumped on every received message, so a waiting emulation thread can
+    // spin on it without holding Lock.
+    std::atomic<unsigned> Arrivals {0};
 
     int SendFrame(u8 kind, u16 aid, const u8* data, int len, u64 timestamp);
     void SendControl(u8 type);
     int RecvPacketGeneric(u8* data, bool block, u64* timestamp);
     void DropStale(Clock::time_point now);
+    bool WaitForMessage(std::unique_lock<std::mutex>& guard, Clock::time_point deadline);
 };
 
 }
