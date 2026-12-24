@@ -215,4 +215,31 @@
     <string name="saves_synced">Copie à jour (%1$d fichiers copiés)</string>
     <string name="saves_sync_failed">Impossible d\'écrire dans le dossier de sauvegarde</string>
     <string name="saves_error">Erreur : %1$s</string>
+
+    <!-- App update -->
+    <string name="update_section">Mise à jour de l\'appli</string>
+    <string name="update_banner">⬇ Nouvelle version %1$s disponible. Touche ici pour l\'installer.</string>
+    <string name="update_title">Nouvelle version %1$s</string>
+    <string name="update_message">Tu as la version %1$s. Téléchargement de %2$s Mo. L\'appli se ferme pendant l\'installation : rouvre-la ensuite. Tes jeux, sauvegardes et réglages sont gardés.\n\nPour jouer à plusieurs, installez tous la même version.</string>
+    <string name="update_install">Installer</string>
+    <string name="update_later">Plus tard</string>
+    <string name="update_allow_title">Autoriser l\'installation</string>
+    <string name="update_allow_message">Android demande ton accord une seule fois : active « Autoriser cette source » pour DS Émulateur, puis reviens en arrière. La mise à jour démarrera toute seule.</string>
+    <string name="update_allow_open">Continuer</string>
+    <string name="update_downloading">Mise à jour %1$s</string>
+    <string name="update_progress">Téléchargement : %1$d %% de %2$s Mo</string>
+    <string name="update_installing">Installation… L\'appli va se fermer.</string>
+    <string name="update_failed">La mise à jour a échoué</string>
+    <string name="update_failed_message">Vérifie la connexion internet et la place libre sur le téléphone, ou télécharge la nouvelle version avec le navigateur.\n\nDétail : %1$s</string>
+    <string name="update_retry">Réessayer</string>
+    <string name="update_browser">Navigateur</string>
+    <string name="update_installed">Version installée : %1$s</string>
+    <string name="update_auto_check">Chercher les nouvelles versions à l\'ouverture</string>
+    <string name="update_check">Chercher une mise à jour</string>
+    <string name="update_checking">Recherche…</string>
+    <string name="update_none">Tu as déjà la dernière version.</string>
+    <string name="update_check_failed">Impossible de chercher les mises à jour. Vérifie la connexion internet.</string>
+    <string name="update_note_in_game">Pour mettre à jour, quitte d\'abord le jeu et ouvre les réglages depuis l\'écran d\'accueil.</string>
+    <string name="update_done">Version %1$s installée</string>
+    <string name="update_done_text">Touche pour ouvrir DS Émulateur.</string>
 </resources>

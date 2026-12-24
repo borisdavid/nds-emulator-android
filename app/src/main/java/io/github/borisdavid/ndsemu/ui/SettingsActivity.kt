@@ -28,6 +28,7 @@ import io.github.borisdavid.ndsemu.R
 import io.github.borisdavid.ndsemu.core.SaveBackup
 import io.github.borisdavid.ndsemu.core.SaveFolder
 import io.github.borisdavid.ndsemu.core.Settings
+import io.github.borisdavid.ndsemu.update.UpdateInstaller
 
 /** All the app's settings, on one scrolling page. Changes are saved immediately. */
 class SettingsActivity : Activity() {
@@ -43,6 +44,7 @@ class SettingsActivity : Activity() {
     }
 
     private lateinit var saveFolder: SaveFolder
+    private lateinit var updates: UpdateFlow
     private var saveFolderRow: TwoLineRow? = null
 
     private lateinit var settings: Settings
@@ -60,6 +62,7 @@ class SettingsActivity : Activity() {
 
         title(getString(R.string.settings))
         saveFolder = SaveFolder(this)
+        updates = UpdateFlow(this)
         savesSection()
 
         section(R.string.settings_screens)
@@ -147,6 +150,43 @@ class SettingsActivity : Activity() {
             })
         })
         note(R.string.settings_restart_note)
+        updateSection()
+    }
+
+    override fun onDestroy() {
+        updates.onDestroy()
+        super.onDestroy()
+    }
+
+    // ---- App update ----
+
+    private fun updateSection() {
+        section(R.string.update_section)
+        label(getString(R.string.update_installed, UpdateInstaller.installedVersionName(this)))
+        check(R.string.update_auto_check, { settings.checkUpdates }, { settings.checkUpdates = it })
+        // Installing closes the app, and the game with it.
+        val fromGame = intent.getBooleanExtra(EXTRA_FROM_GAME, false)
+        list.addView(Button(this).apply {
+            text = getString(R.string.update_check)
+            isEnabled = !fromGame
+            setOnClickListener {
+                isEnabled = false
+                text = getString(R.string.update_checking)
+                fun restore() {
+                    isEnabled = true
+                    text = getString(R.string.update_check)
+                }
+                updates.check(failed = {
+                    restore()
+                    Toast.makeText(this@SettingsActivity, R.string.update_check_failed, Toast.LENGTH_LONG).show()
+                }) { info ->
+                    restore()
+                    if (info != null) updates.propose(info)
+                    else Toast.makeText(this@SettingsActivity, R.string.update_none, Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        if (fromGame) note(R.string.update_note_in_game)
     }
 
     // ---- Saves ----
@@ -265,6 +305,7 @@ class SettingsActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (updates.onActivityResult(requestCode)) return
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         when (requestCode) {
@@ -307,8 +348,10 @@ class SettingsActivity : Activity() {
         setPadding(0, pad * 3 / 2, 0, pad / 2)
     })
 
-    private fun label(res: Int) = list.addView(TextView(this).apply {
-        text = getString(res)
+    private fun label(res: Int) = label(getString(res))
+
+    private fun label(value: String) = list.addView(TextView(this).apply {
+        text = value
         textSize = 16f
         setTextColor(Color.WHITE)
         setPadding(0, pad / 2, 0, 0)

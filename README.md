@@ -12,6 +12,8 @@
 
 Depuis la version 0.2.0, l'APK est toujours signé avec la même clé : les nouvelles versions s'installent par-dessus l'ancienne sans rien perdre. (La version 0.1.0 doit être désinstallée une fois.)
 
+**Mises à jour depuis l'appli** (à partir de la version 0.11.0) : quand une nouvelle version est publiée, un bandeau vert apparaît sur l'écran d'accueil. Touche-le, puis « Installer ». La première fois, Android demande d'autoriser DS Émulateur à installer des applications. Réglages › Mise à jour de l'appli permet aussi de chercher une nouvelle version ou de désactiver la recherche automatique.
+
 Les sauvegardes des jeux sont écrites dans `Android/data/io.github.borisdavid.ndsemu/files/saves/`, les sauvegardes d'état dans `.../files/states/` (au format melonDS : `jeu.ml1` à `jeu.ml5` pour les emplacements, `jeu.quick1.mls` à `jeu.quick3.mls` pour les rapides, utilisables aussi dans melonDS sur PC).
 
 **Tes sauvegardes survivent à une désinstallation** : l'appli recopie automatiquement les sauvegardes de jeu et les save states dans un dossier `Sauvegardes DS` à l'intérieur de ton dossier de jeux (ou dans un autre dossier choisi dans Réglages › Sauvegardes). Au lancement d'un jeu, la copie la plus récente est utilisée : après une réinstallation ou sur un nouveau téléphone, il suffit de choisir à nouveau le dossier. Réglages › Sauvegardes permet aussi d'exporter tout dans un seul `.zip` (pour Drive, par exemple) et de le réimporter.
@@ -75,6 +77,7 @@ app/src/main/java/io/github/borisdavid/ndsemu/
   library/ RomLibrary (recherche des .nds, titre et icône lus dans la bannière)
   ui/      MainActivity (bibliothèque), EmulatorActivity, ScreenLayout, ScreenView,
            ControlsView, SettingsActivity, GamepadActivity, CheatsActivity
+  update/  UpdateSource (version.json et APK de la page Releases), UpdateInstaller
   input/   DsKey, InputMap (boutons de manette -> touches DS ou fonctions)
   net/     OnlineSession (WebSocket vers le relais, salons), NativeRelay (JNI)
 server/                      serveur relais (Cloudflare Worker), voir server/README.md
@@ -102,7 +105,7 @@ cmake --build build-host --target ndsemu_smoketest
 cmake --build build-host --target ndsemu_relaytest && ./build-host/ndsemu_relaytest
 ```
 
-GitHub Actions compile l'APK et lance ce test à chaque modification.
+GitHub Actions compile l'APK et lance ce test à chaque modification. Chaque fusion dans `main` publie l'APK et un `version.json` ; les téléphones ne proposent la mise à jour que si `versionCode` (dans `app/build.gradle.kts`) a augmenté.
 
 ## Licence
 
