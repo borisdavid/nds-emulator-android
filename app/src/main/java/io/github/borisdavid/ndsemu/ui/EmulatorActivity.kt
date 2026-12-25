@@ -1057,6 +1057,10 @@ class EmulatorActivity : Activity() {
         val parts = mutableListOf<String>()
         parts += if (emulation.jitActive) "JIT actif" else "JIT inactif"
         thermalStatus().takeIf { it >= 0 }?.let { parts += "chaleur $it/6" }
+        (session as? LocalSession)?.directFrequencies?.let { (direct, box) ->
+            parts += "liaison ${if (direct > 0) "$direct MHz" else "?"}" +
+                (if (box > 0) " · box $box MHz" + (if (direct > 0 && direct != box) " (canaux différents)" else "") else " · pas de box")
+        }
         (session as? LocalSession)?.takeIf { it.latencyMs >= 0 }?.let {
             parts += "ping ${it.latencyMs} ms (max ${it.worstLatencyMs})"
         }

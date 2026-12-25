@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
@@ -78,6 +79,22 @@ class DirectLink(
     private val channel: WifiP2pManager.Channel? =
         manager?.initialize(app, Looper.getMainLooper()) { fail("Android a coupé le Wi-Fi Direct.") }
     private val networkName = DirectCode.networkName(code)
+    private val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    /** Frequency (MHz) of the direct link once up, 0 before. */
+    @Volatile var linkFrequency = 0
+        private set
+
+    /**
+     * Frequency (MHz) of the ordinary Wi-Fi network this phone is connected
+     * to at the same time (the box), 0 if none.
+     */
+    fun stationFrequency(): Int = try {
+        @Suppress("DEPRECATION")
+        wifi?.connectionInfo?.frequency?.takeIf { it > 0 } ?: 0
+    } catch (_: Exception) {
+        0
+    }
 
     private var closed = false
     private var ready = false
@@ -123,25 +140,41 @@ class DirectLink(
         tryStarted = SystemClock.elapsedRealtime()
         val current = attempt
         // A group left by an earlier party (or another app) makes Android say "busy".
-        manager!!.removeGroup(channel, action { if (current == attempt) open(fast = hosting) })
+        manager!!.removeGroup(channel, action { if (current == attempt) open(if (hosting) Band.SAME_AS_WIFI else Band.AUTO) })
     }
 
+    private enum class Band { SAME_AS_WIFI, FAST, AUTO }
+
     /**
-     * [fast]: ask for the 5 GHz band, usually free of the neighbours' Wi-Fi
-     * and of Bluetooth (gamepads, headphones). Where the phone can't, Android
-     * refuses and we let it choose. The joining phone looks everywhere.
+     * Host's choice of channel, tried in this order:
+     * - [Band.SAME_AS_WIFI]: while the phone also stays on its ordinary Wi-Fi
+     *   (the box), the radio can only listen to one channel at a time. On
+     *   two different channels it switches back and forth every few dozen ms,
+     *   and the other phone's answers wait meanwhile: the game crawled (13
+     *   frames a second, answers late, with a good ping). So the link goes on
+     *   the box's own channel when there is one.
+     * - [Band.FAST]: the 5 GHz band, usually free of the neighbours' Wi-Fi
+     *   and of Bluetooth (gamepads, headphones).
+     * - [Band.AUTO]: Android chooses.
+     * The joining phone looks everywhere.
      */
-    private fun open(fast: Boolean) {
+    private fun open(band: Band) {
+        val stationMhz = stationFrequency()
+        if (band == Band.SAME_AS_WIFI && stationMhz == 0) {
+            open(Band.FAST)
+            return
+        }
         if (closed) return
         val current = attempt
         val listener = object : WifiP2pManager.ActionListener {
             override fun onSuccess() {} // started: check() sees when it is done
             override fun onFailure(reason: Int) {
                 if (closed || current != attempt) return
-                Log.w(TAG, "Wi-Fi Direct refused: $reason (fast=$fast)")
+                Log.w(TAG, "Wi-Fi Direct refused: $reason (band=$band)")
                 when {
                     reason == WifiP2pManager.P2P_UNSUPPORTED -> fail("Ce téléphone n'a pas le Wi-Fi Direct.")
-                    fast -> open(fast = false)
+                    band == Band.SAME_AS_WIFI -> open(Band.FAST)
+                    band == Band.FAST -> open(Band.AUTO)
                     else -> main.postDelayed({ if (current == attempt) retry("erreur $reason") }, 1000)
                 }
             }
@@ -151,9 +184,13 @@ class DirectLink(
                 .setNetworkName(networkName)
                 .setPassphrase(DirectCode.passphrase(code))
                 .enablePersistentMode(false)
-                .setGroupOperatingBand(
-                    if (fast) WifiP2pConfig.GROUP_OWNER_BAND_5GHZ else WifiP2pConfig.GROUP_OWNER_BAND_AUTO,
-                )
+                .apply {
+                    when (band) {
+                        Band.SAME_AS_WIFI -> setGroupOperatingFrequency(stationMhz)
+                        Band.FAST -> setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                        Band.AUTO -> setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
+                    }
+                }
                 .build()
             if (hosting) {
                 manager!!.createGroup(channel!!, config, listener)
@@ -204,7 +241,8 @@ class DirectLink(
                         val address = info?.groupOwnerAddress
                         if (!closed && !ready && info != null && info.groupFormed && address != null) {
                             ready = true
-                            Log.i(TAG, "Wi-Fi Direct ready, host=$hosting, ${frequency(group)}")
+                            linkFrequency = group.frequency
+                            Log.i(TAG, "Wi-Fi Direct ready, host=$hosting, ${frequency(group)}, box ${stationFrequency()} MHz")
                             onReady(address)
                         }
                     }
