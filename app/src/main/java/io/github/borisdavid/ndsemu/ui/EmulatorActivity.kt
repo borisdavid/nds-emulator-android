@@ -143,7 +143,22 @@ class EmulatorActivity : Activity() {
     // Multiplayer: ms per frame spent computing / waiting for the other console.
     private var lastBusyMs = 0f
     private var lastWaitMs = -1f
-    private var lastWaitTotal = -1
+    // PowerManager thermal status (0 = cool), -1 when unknown.
+    private var lastThermal = -1
+
+    /** How hot the phone is: past "moderate", Android slows the CPU down. */
+    private fun thermalStatus(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (getSystemService(POWER_SERVICE) as? android.os.PowerManager)?.currentThermalStatus ?: -1
+        } else {
+            -1
+        }
+
+    private fun thermalLabel(status: Int): String? = when {
+        status >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> getString(R.string.thermal_severe)
+        status >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> getString(R.string.thermal_moderate)
+        else -> null
+    }
 
     // Analog triggers reported as axes, turned into L2/R2 presses.
     private var leftTriggerDown = false
@@ -186,7 +201,7 @@ class EmulatorActivity : Activity() {
             },
             onFrame = screenView::drawFrame,
             onError = { message -> runOnUiThread { showError(message) } },
-            onFps = { fps, busyMs -> runOnUiThread { onFps(fps, busyMs) } },
+            onFps = { fps, calcMs, waitMs -> runOnUiThread { onFps(fps, calcMs, waitMs) } },
             createBoost = { ids, target -> PerformanceBoost.create(this, ids, target) },
         )
         controlsView = ControlsView(
@@ -412,16 +427,11 @@ class EmulatorActivity : Activity() {
         updateStatus()
     }
 
-    private fun onFps(fps: Int, busyMs: Float) {
+    private fun onFps(fps: Int, calcMs: Float, waitMs: Float) {
         lastFps = fps
-        lastBusyMs = busyMs
-        val total = net?.relay?.stats?.getOrNull(8)
-        lastWaitMs = if (total != null && lastWaitTotal >= 0 && fps > 0) {
-            (total - lastWaitTotal).toFloat() / fps
-        } else {
-            -1f
-        }
-        lastWaitTotal = total ?: -1
+        lastBusyMs = calcMs
+        lastWaitMs = if (net != null) waitMs else -1f
+        lastThermal = thermalStatus()
         checkPartySpeed(fps)
         updateStatus()
     }
@@ -455,10 +465,13 @@ class EmulatorActivity : Activity() {
         if ((settings.showFps || net != null) && lastFps > 0) parts += "$lastFps i/s"
         // The JIT makes the emulation several times faster: say when it's off.
         if ((settings.showFps || net != null || speed != 1) && lastFps > 0 && !emulation.jitActive) parts += "sans JIT"
+        // A hot phone slows its CPU down: the usual cause of a game that
+        // gets slower after a long while.
+        thermalLabel(lastThermal)?.let { parts += it }
         // In a wireless game: time per image spent emulating (waits included)
         // and waiting for the other console, to see what slows the game down.
         if (net != null && lastFps > 0 && lastWaitMs >= 0) {
-            parts += "calc %.0f ms · att. %.0f ms".format((lastBusyMs - lastWaitMs).coerceAtLeast(0f), lastWaitMs)
+            parts += "calc %.0f ms · att. %.0f ms".format(lastBusyMs, lastWaitMs)
         }
         if (speed != 1) {
             // The speed really reached: in a wireless game, waiting for the
@@ -1043,6 +1056,7 @@ class EmulatorActivity : Activity() {
         val s = session.relay.stats
         val parts = mutableListOf<String>()
         parts += if (emulation.jitActive) "JIT actif" else "JIT inactif"
+        thermalStatus().takeIf { it >= 0 }?.let { parts += "chaleur $it/6" }
         (session as? LocalSession)?.takeIf { it.latencyMs >= 0 }?.let {
             parts += "ping ${it.latencyMs} ms (max ${it.worstLatencyMs})"
         }

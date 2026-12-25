@@ -91,6 +91,8 @@
     <string name="local_address">Si la partie n\'apparaît pas chez eux, ils peuvent entrer l\'adresse %1$s.</string>
     <string name="local_leave">Quitter la partie</string>
     <string name="local_left">Tu as quitté la partie.</string>
+    <string name="thermal_moderate">téléphone chaud</string>
+    <string name="thermal_severe">téléphone très chaud : il ralentit</string>
     <string name="net_ff_too_slow">Accélération arrêtée : les téléphones n\'arrivent pas à aller plus vite que la vitesse normale.</string>
     <string name="net_ff_host_only">Seul l\'hôte de la partie peut accélérer le jeu : toutes les consoles doivent tourner à la même vitesse.</string>
     <string name="net_host_speed">L\'hôte a accéléré la partie (×%1$d)</string>

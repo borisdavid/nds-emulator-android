@@ -46,6 +46,9 @@ public:
     virtual int SendAck(u8* data, int len, u64 timestamp) = 0;
     virtual int RecvHostPacket(u8* data, u64* timestamp) = 0;
     virtual u16 RecvReplies(u8* data, u64 timestamp, u16 aidmask) = 0;
+
+    // Total time (µs) the emulation spent waiting for the other consoles.
+    virtual u64 WaitedMicros() { return 0; }
 };
 
 }

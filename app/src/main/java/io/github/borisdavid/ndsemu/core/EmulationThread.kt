@@ -28,7 +28,7 @@ class EmulationThread(
      * About once a second (emulation thread): emulated frames per second, and
      * the average time in ms a frame took to compute (sleep excluded).
      */
-    private val onFps: (fps: Int, busyMs: Float) -> Unit = { _, _ -> },
+    private val onFps: (fps: Int, calcMs: Float, waitMs: Float) -> Unit = { _, _, _ -> },
     /** Asks Android to keep the CPU fast for these threads (see PerformanceBoost). */
     private val createBoost: (threadIds: IntArray, targetNanos: Long) -> PerformanceBoost? = { _, _ -> null },
 ) {
@@ -150,6 +150,7 @@ class EmulationThread(
         var fpsFrames = 0
         var fpsStart = System.nanoTime()
         var busyNanos = 0L
+        var waitNanos = 0L
         var runningFrames = 0
         var boost: PerformanceBoost? = null
         var boostSpeed = 1
@@ -198,6 +199,7 @@ class EmulationThread(
                 }
 
                 val frameStart = System.nanoTime()
+                val waitedBefore = core.netWaitMicros
                 core.setKeys(virtualKeys.get() or hardwareKeys.get() or axisKeys.get())
                 val t = touch.get()
                 if (t != lastTouch) {
@@ -238,16 +240,21 @@ class EmulationThread(
                 }
 
                 val busy = System.nanoTime() - frameStart
+                // Time spent waiting for the other console: not work.
+                val waited = ((core.netWaitMicros - waitedBefore) * 1000).coerceIn(0, busy)
                 busyNanos += busy
+                waitNanos += waited
                 fpsFrames++
                 val sinceFps = System.nanoTime() - fpsStart
                 if (sinceFps >= 1_000_000_000L) {
                     onFps(
                         (fpsFrames * 1_000_000_000L / sinceFps).toInt(),
-                        busyNanos / 1_000_000f / fpsFrames,
+                        (busyNanos - waitNanos) / 1_000_000f / fpsFrames,
+                        waitNanos / 1_000_000f / fpsFrames,
                     )
                     fpsFrames = 0
                     busyNanos = 0
+                    waitNanos = 0
                     fpsStart = System.nanoTime()
                 }
 
@@ -262,7 +269,10 @@ class EmulationThread(
                         it.setTarget(FRAME_NANOS / currentSpeed)
                         boostSpeed = currentSpeed
                     }
-                    it.reportFrame(busy)
+                    // Only the computing time: counting the waits for the
+                    // other phone made Android run the CPU flat out, and the
+                    // phone heat up (and slow down) over a long party.
+                    it.reportFrame(busy - waited)
                 }
 
                 // Frame pacing: sleep until the next DS frame is due. If we are

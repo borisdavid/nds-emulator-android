@@ -93,6 +93,7 @@ public:
     int SendAck(u8* data, int len, u64 timestamp) override;
     int RecvHostPacket(u8* data, u64* timestamp) override;
     u16 RecvReplies(u8* data, u64 timestamp, u16 aidmask) override;
+    u64 WaitedMicros() override;
 
 private:
     using Clock = std::chrono::steady_clock;
