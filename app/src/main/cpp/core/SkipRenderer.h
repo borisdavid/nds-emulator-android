@@ -33,6 +33,8 @@ public:
     bool LastFrameDrawn() const { return LastDrawn; }
 
     void Reset() override;
+    void PostSavestate() override;
+    void Restart3DRendering() override;
     void DrawScanline(melonDS::u32 line) override;
     void DrawSprites(melonDS::u32 line) override;
     void Start3DRendering() override;

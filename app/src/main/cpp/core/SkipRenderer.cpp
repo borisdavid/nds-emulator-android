@@ -31,6 +31,26 @@ void SkipRenderer::Reset()
     LastDrawn = true;
 }
 
+// Saving or loading a state (the automatic save, a quick save, the backup
+// taken before a load...) and restarting the 3D both make the threaded 3D
+// renderer start a fresh image right away, for the next frame. That frame must
+// then be drawn: otherwise the image's lines are never waited for, and from
+// then on every drawn frame was shown before its 3D was finished (half-drawn
+// images flickering at ×3, 0.12.0).
+void SkipRenderer::PostSavestate()
+{
+    SoftRenderer::PostSavestate();
+    DrawnThis = true;
+    Pending3D = true;
+}
+
+void SkipRenderer::Restart3DRendering()
+{
+    SoftRenderer::Restart3DRendering();
+    DrawnThis = true;
+    Pending3D = true;
+}
+
 void SkipRenderer::DrawScanline(u32 line)
 {
     if (GPU.CaptureEnable) DrawAllFrames = DrawAllAfterCapture;
