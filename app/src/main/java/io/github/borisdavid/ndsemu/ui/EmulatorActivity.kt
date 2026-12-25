@@ -10,9 +10,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.content.pm.ActivityInfo
+import android.location.LocationManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings as AndroidSettings
 import android.text.InputFilter
 import android.text.InputType
 import android.view.InputDevice
@@ -46,6 +49,8 @@ import io.github.borisdavid.ndsemu.input.Binding
 import io.github.borisdavid.ndsemu.input.DsKey
 import io.github.borisdavid.ndsemu.input.Hotkey
 import io.github.borisdavid.ndsemu.input.InputMap
+import io.github.borisdavid.ndsemu.net.DirectCode
+import io.github.borisdavid.ndsemu.net.DirectLink
 import io.github.borisdavid.ndsemu.net.Lan
 import io.github.borisdavid.ndsemu.net.LanHostInfo
 import io.github.borisdavid.ndsemu.net.LocalBrowser
@@ -66,6 +71,7 @@ class EmulatorActivity : Activity() {
         const val EXTRA_ROM_URI = "rom_uri"
         const val EXTRA_ROM_NAME = "rom_name"
         private const val AUTO_SAVE_TICK_MS = 5000L
+        private const val REQUEST_DIRECT = 2
         /** How long the undo button stays after a load. Loads this close together are undone as one. */
         private const val UNDO_MS = 10_000L
     }
@@ -767,6 +773,7 @@ class EmulatorActivity : Activity() {
             R.string.menu_save_state to { showStateSlots(save = true) },
             R.string.menu_load_state to { showStateSlots(save = false) },
             R.string.menu_local to ::showLocal,
+            R.string.menu_direct to ::showDirect,
             R.string.menu_online to ::showOnline,
             R.string.menu_cheats to ::openCheats,
             R.string.menu_layout to ::showLayoutChoice,
@@ -980,9 +987,13 @@ class EmulatorActivity : Activity() {
             text.append('\n')
         }
         val local = session as? LocalSession
+        val directCode = local?.directCode
         if (players.size < 2) {
             text.append('\n')
-            if (local == null) {
+            if (directCode != null) {
+                if (local.isHost) text.append(getString(R.string.direct_waiting, directCode))
+                else text.append(getString(R.string.direct_connecting, directCode))
+            } else if (local == null) {
                 text.append(getString(R.string.online_waiting, (session as OnlineSession).code))
             } else {
                 val address = Lan.localAddresses().firstOrNull()
@@ -998,6 +1009,7 @@ class EmulatorActivity : Activity() {
             setTitle(
                 when {
                     local == null -> getString(R.string.online_room, (session as OnlineSession).code)
+                    directCode != null -> getString(R.string.direct_room, directCode)
                     local.isHost -> getString(R.string.local_room_host)
                     else -> getString(R.string.local_room)
                 },
@@ -1160,6 +1172,123 @@ class EmulatorActivity : Activity() {
                             else joinLocal(address, port)
                         }
                     }.start()
+                }
+            }
+            setNegativeButton(android.R.string.cancel, null)
+        }
+    }
+
+    // ---- Without a router (Wi-Fi Direct) ----
+
+    /** What to do once the player has given the permission. */
+    private var afterPermission: (() -> Unit)? = null
+
+    private fun showDirect() {
+        net?.let { showRoom(it); return }
+        if (!DirectLink.isSupported(this)) {
+            dialog {
+                setTitle(R.string.direct_title)
+                setMessage(R.string.direct_unsupported)
+                setPositiveButton(android.R.string.ok, null)
+            }
+            return
+        }
+        dialog { choose ->
+            setTitle(R.string.direct_title)
+            setMessage(R.string.direct_intro)
+            setPositiveButton(R.string.local_host) { _, _ -> choose { whenDirectReady(::hostDirect) } }
+            setNeutralButton(R.string.local_join) { _, _ -> choose { whenDirectReady(::askDirectCode) } }
+            setNegativeButton(R.string.online_close, null)
+        }
+    }
+
+    /** Runs [action] once Wi-Fi Direct can be used: permission given, Wi-Fi on... */
+    private fun whenDirectReady(action: () -> Unit) {
+        val missing = DirectLink.missingPermissions(this)
+        if (missing.isNotEmpty()) {
+            afterPermission = { whenDirectReady(action) }
+            requestPermissions(missing.toTypedArray(), REQUEST_DIRECT)
+            return
+        }
+        val wifi = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
+        if (wifi?.isWifiEnabled != true) {
+            askToTurnOn(R.string.direct_wifi_off, AndroidSettings.ACTION_WIFI_SETTINGS)
+            return
+        }
+        // Until Android 12, Wi-Fi Direct doesn't work with location turned off.
+        val location = getSystemService(LOCATION_SERVICE) as? LocationManager
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.S_V2 && location?.isLocationEnabled == false) {
+            askToTurnOn(R.string.direct_location_off, AndroidSettings.ACTION_LOCATION_SOURCE_SETTINGS)
+            return
+        }
+        action()
+    }
+
+    private fun askToTurnOn(message: Int, settingsScreen: String) {
+        dialog { choose ->
+            setTitle(R.string.direct_title)
+            setMessage(message)
+            setPositiveButton(R.string.direct_open_settings) { _, _ -> choose { startActivity(Intent(settingsScreen)) } }
+            setNegativeButton(android.R.string.cancel, null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_DIRECT) return
+        val next = afterPermission
+        afterPermission = null
+        if (DirectLink.missingPermissions(this).isEmpty()) {
+            next?.invoke()
+        } else if (!isFinishing) {
+            // After two refusals Android no longer asks: only the settings can.
+            dialog { choose ->
+                setTitle(R.string.direct_title)
+                setMessage(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) R.string.direct_refused
+                    else R.string.direct_refused_location,
+                )
+                setPositiveButton(R.string.direct_open_settings) { _, _ ->
+                    choose {
+                        startActivity(
+                            Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+                        )
+                    }
+                }
+                setNegativeButton(android.R.string.cancel, null)
+            }
+        }
+    }
+
+    private fun hostDirect() {
+        startSession(getString(R.string.direct_opening)) { listener ->
+            LocalSession.hostDirect(this, DirectCode.random(), settings.nickname, gameTitle, settings.netTimeoutMs, listener)
+        }
+    }
+
+    private fun askDirectCode() {
+        val input = EditText(this).apply {
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(DirectCode.LENGTH))
+            hint = "1234"
+        }
+        val frame = FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        dialog { choose ->
+            setTitle(R.string.direct_code_title)
+            setMessage(R.string.direct_code_help)
+            setView(frame)
+            setPositiveButton(R.string.online_join_button) { _, _ ->
+                val code = DirectCode.normalize(input.text.toString())
+                choose {
+                    if (code == null) toast(getString(R.string.direct_bad_code))
+                    else startSession(getString(R.string.direct_connecting, code)) { listener ->
+                        LocalSession.joinDirect(this@EmulatorActivity, code, settings.nickname, gameTitle, settings.netTimeoutMs, listener)
+                    }
                 }
             }
             setNegativeButton(android.R.string.cancel, null)
