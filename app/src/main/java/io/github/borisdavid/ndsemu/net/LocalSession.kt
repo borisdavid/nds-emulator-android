@@ -78,6 +78,13 @@ class LocalSession private constructor(
         private set
     private var link: DirectLink? = null
 
+    /**
+     * Wi-Fi Direct only: the link's and the box's frequencies (MHz), for the
+     * diagnostics. Different channels slow the link down (see DirectLink).
+     */
+    val directFrequencies: Pair<Int, Int>?
+        get() = link?.let { it.linkFrequency to it.stationFrequency() }
+
     @Volatile override var speed = 1
         private set
 
