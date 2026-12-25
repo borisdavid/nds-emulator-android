@@ -17,7 +17,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
       - run: |
-          sudo apt-get update -q && sudo apt-get install -yq ninja-build
+          sudo apt-get update -q && sudo apt-get install -yq ninja-build libpulse0 libnss3 libxkbfile1 libxcb-cursor0
           sed -i 's#^    bool loaded = core.LoadROM#    { auto r = BuildTestRom(); FILE* f = fopen("mini.nds", "wb"); fwrite(r.data(), 1, r.size(), f); fclose(f); }\n&#' app/src/main/cpp/tests/SmokeTest.cpp
           cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
           cmake --build build-host --target ndsemu_smoketest | tail -1
@@ -39,10 +39,12 @@ jobs:
             nohup emulator -avd $n -port $P -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 2 > emu-$n.log 2>&1 &
             P=$((P+2)); sleep 5
           done
+          sleep 10; tail -5 emu-a.log; pgrep -c qemu-system
           for s in emulator-5554 emulator-5556; do
-            timeout 600 adb -s $s wait-for-device
-            timeout 600 bash -c "until [ \"\$(adb -s $s shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
+            timeout 300 adb -s $s wait-for-device
+            timeout 300 bash -c "until [ \"\$(adb -s $s shell getprop sys.boot_completed | tr -d '\r')\" = 1 ]; do sleep 3; done"
           done
           sleep 25
+          tail -3 emu-b.log
           grep -iE "wifi|netsim" emu-a.log | head -20 || true
           python3 -u .github/tmp-e2e.py
