@@ -62,6 +62,8 @@ class NativeCore private constructor() {
     fun setRenderPeriod(period: Int) = nativeSetRenderPeriod(handle, period)
     /** Whether the frame just run was drawn (worth showing). */
     val lastFrameDrawn: Boolean get() = nativeLastFrameDrawn(handle)
+    /** Total µs the emulation waited for the other consoles (wireless game). */
+    val netWaitMicros: Long get() = nativeNetWaitMicros(handle)
     /** Whether the JIT recompiler is really in use. */
     val jitEnabled: Boolean get() = nativeIsJitEnabled(handle)
     fun setKeys(mask: Int) = nativeSetKeys(handle, mask)
@@ -108,6 +110,7 @@ class NativeCore private constructor() {
     private external fun nativeSetRenderPeriod(handle: Long, period: Int)
     private external fun nativeLastFrameDrawn(handle: Long): Boolean
     private external fun nativeIsJitEnabled(handle: Long): Boolean
+    private external fun nativeNetWaitMicros(handle: Long): Long
     private external fun nativeLoadState(handle: Long, path: String): String?
     private external fun nativeSetCheats(handle: Long, codes: Array<IntArray>): Int
     private external fun nativeAttachRelay(handle: Long, relay: Long)
