@@ -39,7 +39,7 @@ def tap(d,rx,t=25):
 for d in (A,B):
     adb(d,"root"); time.sleep(3); adb(d,"logcat","-c")
     adb(d,"push","mini.nds","/data/local/tmp/mini.nds"); adb(d,"shell","chmod","644","/data/local/tmp/mini.nds")
-    print(adb(d,"shell","am","start","-n",PKG+"/.ui.EmulatorActivity","--es","rom_uri","file:///data/local/tmp/mini.nds","--es","rom_name","mini.nds")); time.sleep(6)
+    print(adb(d,"shell","am","start","-n",PKG+"/.ui.EmulatorActivity","--eu","rom_uri","file:///data/local/tmp/mini.nds","--es","rom_name","mini.nds")); time.sleep(6)
     adb(d,"shell","input","keyevent","4"); time.sleep(1); tap(d,"Jeu sans box")
 tap(A,"(?i)Héberger"); time.sleep(8); t=texts(A); print(t)
 m=re.search(r"code (\d{4})"," ".join(t))

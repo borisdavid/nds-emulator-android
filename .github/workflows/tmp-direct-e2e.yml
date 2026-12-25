@@ -18,9 +18,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq ninja-build
+          sed -i 's#^    bool loaded = core.LoadROM#    { auto r = BuildTestRom(); FILE* f = fopen("mini.nds", "wb"); fwrite(r.data(), 1, r.size(), f); fclose(f); }\n&#' app/src/main/cpp/tests/SmokeTest.cpp
           cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
           cmake --build build-host --target ndsemu_smoketest | tail -1
-          mkdir rom && ./build-host/ndsemu_smoketest rom | tail -3; find rom; cp "$(find rom -name '*.nds' | head -1)" mini.nds || true
+          mkdir rom && ./build-host/ndsemu_smoketest rom | tail -3; ls -l mini.nds
           sed -i 's#"arm64-v8a", "x86_64"#"x86_64"#' app/build.gradle.kts
           ./gradlew --no-daemon -q assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk app.apk
       - run: |
