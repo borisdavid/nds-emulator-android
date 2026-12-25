@@ -30,6 +30,7 @@ jobs:
       - name: Two emulators
         run: |
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
           yes | sdkmanager emulator platform-tools "$IMG" >/dev/null
           emulator -version | head -1
