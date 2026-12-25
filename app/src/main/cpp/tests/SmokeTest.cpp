@@ -220,6 +220,33 @@ int main(int argc, char** argv)
     }
     Check(drawn >= 9, "every frame is drawn again at normal speed");
 
+    // Save states taken while skipping (the automatic save does this) restart
+    // the threaded 3D renderer: the next frame must be drawn, and skipping
+    // must go on without hanging.
+    core.SetRenderPeriod(3);
+    std::string skipState = tmpDir + "/smoketest-skip.mst";
+    bool afterStateDrawn = true;
+    for (int i = 0; i < 30; i++)
+    {
+        if (i % 4 == 1)
+        {
+            core.SaveState(skipState, error);
+            core.RunFrame();
+            afterStateDrawn = afterStateDrawn && core.LastFrameDrawn();
+        }
+        else
+        {
+            core.RunFrame();
+        }
+    }
+    Check(afterStateDrawn, "the frame after a save state is drawn while skipping");
+    Check(core.LoadState(skipState, error), "a state saved while skipping loads");
+    core.RunFrame();
+    Check(core.LastFrameDrawn(), "the frame after loading a state is drawn");
+    for (int i = 0; i < 30; i++) core.RunFrame();
+    Check(topPixel() == red, "the image is still right after states while skipping");
+    core.SetRenderPeriod(1);
+
     // Save state written in the background, then loaded back.
     std::string bgState = tmpDir + "/smoketest-bg.mst";
     Check(core.SaveState(bgState, error, true), "background save state starts");
