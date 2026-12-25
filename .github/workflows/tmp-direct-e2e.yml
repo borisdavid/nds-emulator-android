@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        api: [31, 36]
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
