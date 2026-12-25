@@ -140,6 +140,8 @@ public:
     bool LastFrameDrawn() const;
     // Whether the JIT recompiler is in use (asked for, and available).
     bool IsJITEnabled() const;
+    // Total time (µs) spent waiting for the other consoles (0 when alone).
+    u64 NetWaitMicros() const { return Multiplayer ? Multiplayer->WaitedMicros() : 0; }
 
     // Called by the Platform layer.
     void OnSaveWritten(const u8* data, u32 len);

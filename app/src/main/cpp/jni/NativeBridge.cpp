@@ -188,6 +188,11 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeLastFrameDrawn)(JNIEnv*, jobject, jlong 
     return FromHandle(handle)->LastFrameDrawn();
 }
 
+JNIEXPORT jlong JNICALL JNI_FN(nativeNetWaitMicros)(JNIEnv*, jobject, jlong handle)
+{
+    return (jlong)FromHandle(handle)->NetWaitMicros();
+}
+
 JNIEXPORT jboolean JNICALL JNI_FN(nativeIsJitEnabled)(JNIEnv*, jobject, jlong handle)
 {
     return FromHandle(handle)->IsJITEnabled();

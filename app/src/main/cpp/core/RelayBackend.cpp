@@ -25,7 +25,9 @@ constexpr size_t MaxQueued = 256;
 // Before sleeping until a message arrives, the emulation thread checks for it
 // in a loop for this long: waking a sleeping thread (and its CPU core) costs
 // up to a millisecond or more on a phone, once per message, on both phones.
-constexpr auto SpinTime = std::chrono::microseconds(2000);
+// Kept short: a long spin keeps a CPU core busy for nothing, and over a long
+// party the phone heats up and slows down.
+constexpr auto SpinTime = std::chrono::microseconds(500);
 
 void Put64(u8* dst, u64 v)
 {
@@ -72,6 +74,12 @@ void RelayBackend::SetStaleMs(int ms)
 {
     std::lock_guard<std::mutex> guard(Lock);
     StaleAfter = std::chrono::milliseconds(ms < 5 ? 5 : (ms > 500 ? 500 : ms));
+}
+
+u64 RelayBackend::WaitedMicros()
+{
+    std::lock_guard<std::mutex> guard(Lock);
+    return (u64)std::chrono::duration_cast<std::chrono::microseconds>(Waited).count();
 }
 
 void RelayBackend::GetStats(int* out)
