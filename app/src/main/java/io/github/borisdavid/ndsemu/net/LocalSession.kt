@@ -14,7 +14,8 @@ import android.os.Looper
 import java.net.InetAddress
 
 /**
- * Local play on the same Wi-Fi (or on one phone's hotspot), see [LanHost].
+ * Local play on the same Wi-Fi (or on one phone's hotspot), see [LanHost],
+ * or without any network, over a link straight between the phones ([DirectLink]).
  * Also keeps the Wi-Fi in its low-latency mode while playing: phones
  * otherwise doze between packets, which adds tens of milliseconds.
  */
@@ -42,6 +43,18 @@ class LocalSession private constructor(
             timeoutMs: Int,
             listener: NetSession.Listener,
         ) = LocalSession(context, listener, timeoutMs).apply { startJoin(address, port, name, game) }
+
+        /** Hosts a party on a Wi-Fi Direct link; others join with [joinDirect] and the same [code]. */
+        fun hostDirect(context: Context, code: String, name: String, game: String, timeoutMs: Int, listener: NetSession.Listener) =
+            LocalSession(context, listener, timeoutMs).apply {
+                startDirect(code, hosting = true) { startHost(name, game, announce = false) }
+            }
+
+        /** Finds the phone hosting with [code] nearby, and joins its party. */
+        fun joinDirect(context: Context, code: String, name: String, game: String, timeoutMs: Int, listener: NetSession.Listener) =
+            LocalSession(context, listener, timeoutMs).apply {
+                startDirect(code, hosting = false) { host -> startJoin(host, Lan.GAME_PORT, name, game) }
+            }
     }
 
     private val app = context.applicationContext
@@ -59,6 +72,11 @@ class LocalSession private constructor(
     }
 
     override val isHost get() = host != null
+
+    /** The code of a Wi-Fi Direct party, null on an ordinary network. */
+    @Volatile var directCode: String? = null
+        private set
+    private var link: DirectLink? = null
 
     @Volatile override var speed = 1
         private set
@@ -81,7 +99,9 @@ class LocalSession private constructor(
 
     override val label: String
         get() {
-            val base = if (isHost) "Local (hôte)" else "Local"
+            val kind = if (directCode != null) "Direct" else "Local"
+            if (directCode != null && host == null && myId < 0) return "$kind : connexion…"
+            val base = if (isHost) "$kind (hôte)" else kind
             return if (latencyMs >= 0) "$base · $latencyMs ms" else base
         }
     override var players: List<NetPlayer> = emptyList()
@@ -142,7 +162,13 @@ class LocalSession private constructor(
         override fun onClosed(reason: String) = fail(reason)
     }
 
-    private fun startHost(name: String, game: String) {
+    /** Sets up the Wi-Fi Direct link, then calls [start] with the host's address. */
+    private fun startDirect(code: String, hosting: Boolean, start: (InetAddress) -> Unit) {
+        directCode = code
+        link = DirectLink(app, hosting, code, onReady = { if (!closed) start(it) }, onFailed = ::fail)
+    }
+
+    private fun startHost(name: String, game: String, announce: Boolean = true) {
         locks.acquire()
         val h = try {
             LanHost(name, game, deliver = { relay.receive(it) }, listener = lanListener, onLatency = ::onLatency)
@@ -153,7 +179,7 @@ class LocalSession private constructor(
         host = h
         myId = 0
         relay.setLocalId(0)
-        register(name, game, h.port)
+        if (announce) register(name, game, h.port)
     }
 
     private fun startJoin(address: InetAddress, port: Int, name: String, game: String) {
@@ -221,6 +247,9 @@ class LocalSession private constructor(
         host?.close()
         client?.close()
         locks.release()
+        // Last, so that the others hear that we leave.
+        link?.let { l -> main.postDelayed({ l.close() }, DirectLink.CLOSE_DELAY_MS) }
+        link = null
     }
 
     private fun fail(reason: String) {

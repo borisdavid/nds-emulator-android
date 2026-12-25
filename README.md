@@ -33,7 +33,8 @@ Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version 
 - **Sauvegarde/chargement rapide** : boutons « Sauv. » et « Charg. » à l'écran. Les 3 dernières sauvegardes rapides sont gardées : un appui long sur « Charg. » permet de revenir à une précédente. Chargé par erreur ? « Annuler le chargement » s'affiche 10 secondes et ramène à la partie juste avant l'appui ; ce retour reste ensuite disponible par un appui long sur « Charg. » ou dans « Charger un état… ».
 - **Manette Bluetooth/USB** : stick analogique, gâchettes, et configuration de chaque bouton (y compris sauvegarde/chargement rapide, inversion des écrans, menu).
 - **Performances** : recompilateur JIT et rendu 3D sur un second cœur.
-- **Jeu local (même Wi-Fi)** : sans internet ni serveur. Chaque joueur lance le même jeu ; l'un choisit menu du jeu → « Jeu local » → « Héberger », les autres « Rejoindre » et touchent la partie trouvée. Les téléphones se parlent directement (UDP), avec quelques millisecondes de délai : les courses et jeux d'action restent fluides. Sans box, active le partage de connexion d'un téléphone et connecte l'autre dessus.
+- **Jeu local (même Wi-Fi)** : sans internet ni serveur. Chaque joueur lance le même jeu ; l'un choisit menu du jeu → « Jeu local » → « Héberger », les autres « Rejoindre » et touchent la partie trouvée. Les téléphones se parlent directement (UDP), avec quelques millisecondes de délai : les courses et jeux d'action restent fluides.
+- **Jeu sans box (Wi-Fi Direct)** : les téléphones se relient directement, sans réseau ni partage de connexion. L'un choisit menu du jeu → « Jeu sans box » → « Héberger » et donne son code à 4 chiffres ; les autres choisissent « Rejoindre » et le tapent. Demande Android 10 sur chaque téléphone.
 - **Jeu en ligne** : le Wi-Fi local de la DS passe par internet. Chaque joueur lance le même jeu, l'un crée un salon (menu du jeu → « Jeu en ligne… »), les autres le rejoignent avec son code, puis on utilise le mode multijoueur sans fil du jeu comme avec de vraies consoles. Il faut un serveur relais, gratuit à installer : voir [server/README.md](server/README.md).
 
 ### Jeu local : à savoir
@@ -54,8 +55,8 @@ Les mises à jour (depuis la v0.2.0) s'installent par-dessus l'ancienne version 
 | 1 | App Android + cœur melonDS : charger une ROM et jouer | ✅ |
 | 2 | Confort sur téléphone : bibliothèque, disposition des écrans, boutons réglables, manette configurable, sauvegardes d'état, avance rapide | ✅ |
 | 3 | Jeu en ligne : la Wi-Fi locale de la DS relayée par internet via un serveur avec code de salon | ✅ |
-| 4 | Jeu local : même Wi-Fi ou partage de connexion, découverte automatique, UDP direct | ✅ cette version |
-| 5 | Wi-Fi Direct (sans box ni partage de connexion) | à venir |
+| 4 | Jeu local : même Wi-Fi ou partage de connexion, découverte automatique, UDP direct | ✅ |
+| 5 | Wi-Fi Direct (sans box ni partage de connexion), avec un code à 4 chiffres | ✅ cette version |
 
 ## Architecture
 
@@ -64,14 +65,15 @@ external/melonDS/            cœur melonDS (sous-module git, version figée)
 app/src/main/cpp/
   core/EmulatorCore.*        une DS émulée : ROM, images, son, touches, sauvegardes
   core/Platform_Android.cpp  implémentation de l'interface Platform de melonDS
-  core/MultiplayerBackend.h  point d'extension pour le jeu en réseau (étapes 3 et 4)
+  core/MultiplayerBackend.h  point d'extension pour le jeu en réseau (étapes 3 à 5)
   core/RelayBackend.*        jeu en ligne : Wi-Fi DS <-> messages du serveur relais
   jni/NativeBridge.cpp       pont JNI vers Kotlin
   tests/SmokeTest.cpp        test sur PC avec une mini ROM générée (aucun jeu requis)
   tests/RelayTest.cpp        test du jeu en ligne avec un faux serveur (latence simulée)
 app/src/main/java/io/github/borisdavid/ndsemu/
   net/     NetSession ; OnlineSession (serveur relais) ; LanLink + LocalSession
-           (jeu local : hôte = relais, UDP direct, découverte broadcast/mDNS)
+           (jeu local : hôte = relais, UDP direct, découverte broadcast/mDNS) ;
+           DirectLink (Wi-Fi Direct : nom et mot de passe du réseau tirés du code)
   core/    NativeCore (JNI), EmulationThread (boucle à 59,8 i/s, son, avance rapide),
            Settings, SaveStates, CheatFile
   library/ RomLibrary (recherche des .nds, titre et icône lus dans la bannière)
@@ -83,7 +85,7 @@ app/src/main/java/io/github/borisdavid/ndsemu/
 server/                      serveur relais (Cloudflare Worker), voir server/README.md
 ```
 
-Le jeu à plusieurs de la DS passe par les fonctions `MP_*` de melonDS. Elles sont toutes redirigées vers un `MultiplayerBackend`. `RelayBackend` l'implémente pour le jeu en ligne ; le Wi-Fi Direct (étape 4) en sera un autre.
+Le jeu à plusieurs de la DS passe par les fonctions `MP_*` de melonDS. Elles sont toutes redirigées vers un `MultiplayerBackend`. `RelayBackend` l'implémente pour le jeu en ligne, le jeu local et le Wi-Fi Direct.
 
 ## Compiler
 

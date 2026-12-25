@@ -38,6 +38,7 @@
     <string name="edit_saved">Disposition enregistrée</string>
     <string name="controls_hidden_hint">Boutons masqués : touche 🎮 pour les remettre.</string>
     <string name="menu_local">Jeu local (même Wi-Fi)…</string>
+    <string name="menu_direct">Jeu sans box (Wi-Fi Direct)…</string>
     <string name="menu_online">Jeu en ligne…</string>
     <string name="menu_settings">Réglages…</string>
     <string name="menu_reset">Redémarrer le jeu</string>
@@ -67,7 +68,7 @@
 
     <!-- Local play (same Wi-Fi) -->
     <string name="local_title">Jeu local</string>
-    <string name="local_intro">Jouez à plusieurs sur le même réseau Wi-Fi, sans internet ni serveur, avec très peu de délai (courses et jeux d\'action compris). Chacun lance le même jeu, l\'un héberge la partie et les autres la rejoignent.\n\nPas de box Wi-Fi ? Active le partage de connexion (point d\'accès) sur un téléphone et connecte l\'autre dessus.</string>
+    <string name="local_intro">Jouez à plusieurs sur le même réseau Wi-Fi, sans internet ni serveur, avec très peu de délai (courses et jeux d\'action compris). Chacun lance le même jeu, l\'un héberge la partie et les autres la rejoignent.\n\nPas de box Wi-Fi ? Utilise plutôt « Jeu sans box (Wi-Fi Direct) » dans le menu du jeu.</string>
     <string name="local_host">Héberger</string>
     <string name="local_join">Rejoindre</string>
     <string name="local_join_title">Parties sur ce réseau</string>
@@ -100,6 +101,23 @@
     <string name="settings_fast_sync_note">Sur la console qui rejoint, répond à l\'autre dès que son message arrive au lieu d\'attendre l\'image suivante : plus d\'images/s pendant le jeu à plusieurs. Désactive-le si la connexion échoue.</string>
     <string name="net_diagnostics">Diagnostic :</string>
     <string name="local_lost">Jeu local arrêté</string>
+
+    <!-- Local play without a router (Wi-Fi Direct) -->
+    <string name="direct_title">Jeu sans box</string>
+    <string name="direct_intro">Jouez à plusieurs n\'importe où : les téléphones se relient directement entre eux en Wi-Fi, sans box, sans internet et sans partage de connexion. Chacun lance le même jeu, l\'un héberge la partie et donne son code à 4 chiffres aux autres.\n\nRestez à quelques mètres les uns des autres. Il faut Android 10 ou plus récent sur chaque téléphone.</string>
+    <string name="direct_unsupported">Il faut Android 10 ou plus récent, et un téléphone compatible Wi-Fi Direct. Tu peux jouer sans box autrement : active le partage de connexion sur un téléphone, connecte l\'autre dessus, puis utilise « Jeu local ».</string>
+    <string name="direct_opening">Ouverture de la liaison directe…</string>
+    <string name="direct_connecting">Recherche du téléphone %1$s… Cela peut prendre une vingtaine de secondes.</string>
+    <string name="direct_waiting">En attente des autres joueurs. Sur leur téléphone : menu du jeu → Jeu sans box → Rejoindre, puis le code %1$s.</string>
+    <string name="direct_room">Partie sans box : code %1$s</string>
+    <string name="direct_code_title">Code de la partie</string>
+    <string name="direct_code_help">Les 4 chiffres affichés sur le téléphone qui héberge.</string>
+    <string name="direct_bad_code">Le code doit faire 4 chiffres.</string>
+    <string name="direct_wifi_off">Allume le Wi-Fi du téléphone (sans forcément te connecter à un réseau), puis réessaie.</string>
+    <string name="direct_location_off">Sur cette version d\'Android, le Wi-Fi Direct ne marche que si la localisation du téléphone est activée. Active-la, puis réessaie. L\'appli ne lit pas ta position.</string>
+    <string name="direct_refused">Android demande l\'autorisation « Appareils à proximité » pour relier les téléphones. Tu peux l\'accorder dans les réglages de l\'appli.</string>
+    <string name="direct_refused_location">Sur cette version d\'Android, relier les téléphones demande l\'autorisation « Position » (exacte). L\'appli ne lit pas ta position. Tu peux l\'accorder dans les réglages de l\'appli.</string>
+    <string name="direct_open_settings">Ouvrir les réglages</string>
 
     <!-- Online play -->
     <string name="online_title">Jeu en ligne</string>
