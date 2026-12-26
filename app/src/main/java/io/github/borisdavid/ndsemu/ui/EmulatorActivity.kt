@@ -432,31 +432,7 @@ class EmulatorActivity : Activity() {
         lastBusyMs = calcMs
         lastWaitMs = if (net != null) waitMs else -1f
         lastThermal = thermalStatus()
-        checkPartySpeed(fps)
         updateStatus()
-    }
-
-    // Seconds in a row an accelerated party ran barely faster than normal.
-    private var slowFastForwardSeconds = 0
-
-    /**
-     * Host of an accelerated party: when the phones can't follow (barely
-     * faster, or slower, than normal speed for a few seconds), go back to
-     * normal speed rather than play slower than without it.
-     */
-    private fun checkPartySpeed(fps: Int) {
-        val session = net
-        if (session == null || !session.isHost || emulation.speed <= 1 || fastForwardHeld) {
-            slowFastForwardSeconds = 0
-            return
-        }
-        if (fps < 63) slowFastForwardSeconds++ else slowFastForwardSeconds = 0
-        if (slowFastForwardSeconds >= 6) {
-            slowFastForwardSeconds = 0
-            fastForwardToggled = false
-            updateSpeed()
-            toast(getString(R.string.net_ff_too_slow))
-        }
     }
 
     private fun updateStatus() {
