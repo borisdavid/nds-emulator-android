@@ -29,6 +29,12 @@ class LocalSession private constructor(
         /** Accelerated party: how long a console waits for the slower one (see applyWaits). */
         private const val FF_WAIT_MS = 100
 
+        /** How often [exchangeCheck] looks at the counters. */
+        private const val EXCHANGE_CHECK_MS = 500L
+
+        /** Messages from the other console per check that mean the game's exchange is running. */
+        private const val EXCHANGE_MIN_MESSAGES = 10
+
         /** Hosts a party; others find it with [LocalBrowser]. */
         fun host(context: Context, name: String, game: String, timeoutMs: Int, listener: NetSession.Listener) =
             LocalSession(context, listener, timeoutMs).apply { startHost(name, game) }
@@ -124,7 +130,37 @@ class LocalSession private constructor(
     @Volatile var worstLatencyMs = -1
         private set
 
+    /**
+     * True while the games really exchange: replies keep coming (host) or
+     * the host's messages do (guest). Not while someone is joining in the
+     * game: then the other console doesn't answer yet, and the long waits of
+     * an accelerated party stalled the host at a few frames per second
+     * until the join failed.
+     */
+    @Volatile private var exchanging = false
+    private var lastMessagesIn = -1
+    private var busyChecks = 0
+
+    private val exchangeCheck = object : Runnable {
+        override fun run() {
+            if (closed) return
+            val stats = relay.stats
+            val messages = if (isHost) stats[3] else stats[2]
+            val busy = lastMessagesIn >= 0 && messages - lastMessagesIn >= EXCHANGE_MIN_MESSAGES
+            lastMessagesIn = messages
+            busyChecks = if (busy) busyChecks + 1 else 0
+            // Two checks in a row (1 s) to start, one quiet check to stop.
+            val now = busyChecks >= 2
+            if (now != exchanging) {
+                exchanging = now
+                applyWaits()
+            }
+            main.postDelayed(this, EXCHANGE_CHECK_MS)
+        }
+    }
+
     init {
+        main.postDelayed(exchangeCheck, EXCHANGE_CHECK_MS)
         // melonDS's own LAN mode: frames older than a DS frame are stale, and
         // the wait follows the measured delay (see Lan.timeoutForRtt). The
         // online-play timeout setting does not apply here.
@@ -142,12 +178,13 @@ class LocalSession private constructor(
      * lost: give up quickly. Accelerated, the slower phone falls behind the
      * faster one, and giving up on its late answers made the whole exchange
      * start over (×3 asked, ×0.3 reached): then wait for it instead, so both
-     * run at the slower phone's speed.
+     * run at the slower phone's speed. Only once the exchange runs (see
+     * [exchanging]): while someone joins, waiting long stalls the host.
      */
     private fun applyWaits() {
         val rtt = latencyMs
         val normal = if (rtt >= 0) Lan.timeoutForRtt(rtt) else 50
-        if (speed > 1) {
+        if (speed > 1 && exchanging) {
             relay.setStaleMs(FF_WAIT_MS)
             relay.setTimeoutMs(maxOf(normal, FF_WAIT_MS))
         } else {
@@ -244,6 +281,7 @@ class LocalSession private constructor(
     override fun close() {
         if (closed) return
         closed = true
+        main.removeCallbacks(exchangeCheck)
         relay.setLocalId(-1)
         shutdown()
     }
